@@ -6,6 +6,7 @@ import {
 } from './compile';
 import { now } from './crypto';
 import { kickNotifier } from './integrations/notifier';
+import { runDueRollouts } from './release/rollouts';
 import { applyEnvInstructions, Instruction } from './semantic';
 
 // One EnvHub per environment (addressed by idFromName(envId)). It is the only writer of
@@ -31,6 +32,10 @@ interface SegmentState { id: string; key: string; salt: string; cfg: SegmentConf
 /** Changes to a big segment's members. `replace` first removes every current member. */
 export interface MemberChanges { included?: { add?: string[]; remove?: string[] }; excluded?: { add?: string[]; remove?: string[] }; replace?: boolean }
 
+const migrationDef = (raw: string | null | undefined) => {
+  if (!raw) return {};
+  try { const m = JSON.parse(raw); return { migration: typeof m.checkRatio === 'number' ? { checkRatio: m.checkRatio } : {} }; } catch { return {}; }
+};
 const fail = (status: number, error: string): HubResult<never> => ({ ok: false, status, error });
 
 export class EnvHub extends DurableObject<Env> {
@@ -57,7 +62,7 @@ export class EnvHub extends DurableObject<Env> {
     const envRow = await db.prepare('SELECT id, project_id, client_side_id, version FROM environments WHERE id = ?').bind(envId).first<any>();
     if (!envRow) return false;
     const [flagRows, segRows, memberRows] = await db.batch([
-      db.prepare(`SELECT f.id, f.key, f.kind, f.variations, f.client_side, f.salt, f.archived, fe.config, fe.version
+      db.prepare(`SELECT f.id, f.key, f.kind, f.variations, f.client_side, f.salt, f.archived, f.migration_settings, fe.config, fe.version
                   FROM flags f JOIN flag_envs fe ON fe.flag_id = f.id WHERE fe.env_id = ?`).bind(envId),
       db.prepare('SELECT id, key, salt, config, version, unbounded, unbounded_context_kind FROM segments WHERE env_id = ?').bind(envId),
       db.prepare(`SELECT m.segment_id, m.context_key, m.included FROM segment_members m JOIN segments s ON s.id = m.segment_id
@@ -72,7 +77,7 @@ export class EnvHub extends DurableObject<Env> {
     for (const r of flagRows.results as any[]) {
       this.flags.set(r.key, {
         id: r.id,
-        def: { key: r.key, kind: r.kind, variations: JSON.parse(r.variations), salt: r.salt, clientSide: JSON.parse(r.client_side) },
+        def: { key: r.key, kind: r.kind, variations: JSON.parse(r.variations), salt: r.salt, clientSide: JSON.parse(r.client_side), ...migrationDef(r.migration_settings) },
         cfg: JSON.parse(r.config),
         version: r.version,
         archived: !!r.archived,
@@ -218,7 +223,7 @@ export class EnvHub extends DurableObject<Env> {
     return this.serial(async () => {
       if (!(await this.load(envId))) return fail(404, 'Environment not found');
       const r = await this.env.DB.prepare(
-        `SELECT f.id, f.key, f.kind, f.variations, f.client_side, f.salt, f.archived, fe.config
+        `SELECT f.id, f.key, f.kind, f.variations, f.client_side, f.salt, f.archived, f.migration_settings, fe.config
          FROM flags f JOIN flag_envs fe ON fe.flag_id = f.id WHERE fe.env_id = ? AND f.key = ? AND f.project_id = ?`,
       ).bind(envId, flagKey, this.projectId).first<any>();
       const version = this.version + 1;
@@ -234,7 +239,7 @@ export class EnvHub extends DurableObject<Env> {
       }
       const state: FlagState = {
         id: r.id,
-        def: { key: r.key, kind: r.kind, variations: JSON.parse(r.variations), salt: r.salt, clientSide: JSON.parse(r.client_side) },
+        def: { key: r.key, kind: r.kind, variations: JSON.parse(r.variations), salt: r.salt, clientSide: JSON.parse(r.client_side), ...migrationDef(r.migration_settings) },
         cfg: JSON.parse(r.config),
         version,
         archived: !!r.archived,
@@ -422,7 +427,9 @@ export class EnvHub extends DurableObject<Env> {
   /** Points the alarm at the next pending scheduled change for this environment. */
   async scheduleChanged(envId: string): Promise<void> {
     if (!(await this.load(envId))) return;
-    const next = await this.env.DB.prepare("SELECT MIN(execute_at) AS at FROM scheduled_changes WHERE env_id = ? AND status = 'pending'")
+    const next = await this.env.DB.prepare(`SELECT MIN(at) AS at FROM (
+        SELECT MIN(execute_at) AS at FROM scheduled_changes WHERE env_id = ?1 AND status = 'pending'
+        UNION ALL SELECT MIN(next_at) FROM rollouts WHERE env_id = ?1 AND status = 'running')`)
       .bind(envId).first<{ at: number | null }>();
     if (next?.at) await this.ctx.storage.setAlarm(Math.max(next.at, now()));
     else await this.ctx.storage.deleteAlarm();
@@ -439,6 +446,11 @@ export class EnvHub extends DurableObject<Env> {
       await this.env.DB.prepare('UPDATE scheduled_changes SET status = ?, result = ? WHERE id = ?')
         .bind(res.ok ? 'done' : 'failed', res.ok ? null : (res as any).error, ch.id).run();
     }
+    // Progressive and guarded rollouts due a step or a metric check.
+    await runDueRollouts(this.env, envId, async (flagKey, cfg, comment, action) => {
+      const r = await this.updateFlagEnv(envId, flagKey, cfg, null, { id: null, name: 'Rollout' }, comment, action);
+      return r.ok;
+    });
     await this.scheduleChanged(envId);
   }
 

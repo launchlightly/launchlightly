@@ -28,6 +28,7 @@ function metricJson(m: any) {
 
 function experimentJson(x: any) {
   return {
+    ...(x.holdout_key ? { holdoutKey: x.holdout_key } : {}),
     _id: x.id, key: x.key, name: x.name, description: x.description, hypothesis: x.hypothesis,
     flagKey: x.flag_key, ruleId: x.rule_id, randomizationUnit: x.context_kind, treatments: JSON.parse(x.treatments),
     metrics: JSON.parse(x.metric_keys), primaryMetric: JSON.parse(x.metric_keys)[0], status: x.status, iteration: x.iteration,
@@ -215,7 +216,7 @@ export function registerExperimentRoutes(app: Hono<AppEnv>) {
   app.get(base, async (c) => {
     const r = await envOr404(c as C);
     if (!r) return apiError(c as C, 404, 'Environment not found');
-    const rows = await c.env.DB.prepare('SELECT * FROM experiments WHERE env_id = ? ORDER BY created_at DESC').bind(r.e.id).all<any>();
+    const rows = await c.env.DB.prepare('SELECT * FROM experiments WHERE env_id = ? AND managed_by IS NULL ORDER BY created_at DESC').bind(r.e.id).all<any>();
     const items = rows.results.map(experimentJson);
     return c.json({ items, totalCount: items.length });
   });
@@ -276,7 +277,14 @@ export function registerExperimentRoutes(app: Hono<AppEnv>) {
       id: newId(), env_id: r.e.id, key: b.key, name: b.name || b.key, description: b.description ?? '', hypothesis: b.hypothesis ?? '',
       flag_key: b.flagKey, rule_id: b.ruleId ?? 'fallthrough', context_kind: b.randomizationUnit ?? 'user', treatments: JSON.stringify(treatments),
       metric_keys: JSON.stringify(metrics), status: 'not_started', iteration: 0, created_at: now(), updated_at: now(),
+      holdout_key: null as string | null,
     };
+    const hk = b.holdoutKey ?? b.holdoutId;
+    if (hk) {
+      const h = await c.env.DB.prepare("SELECT key FROM holdouts WHERE env_id = ? AND (key = ? OR id = ?) AND status = 'enabled'").bind(r.e.id, hk, hk).first<any>();
+      if (!h) return apiError(c as C, 400, 'Holdout not found in this environment');
+      row.holdout_key = h.key;
+    }
     await c.env.DB.batch([
       c.env.DB.prepare(`INSERT INTO experiments (${Object.keys(row).join(', ')}) VALUES (${Object.keys(row).map(() => '?').join(', ')})`).bind(...Object.values(row)),
       auditStmt(c.env, actorOf(c as C), r.p.id, r.e.id, 'experiment', b.key, 'create', '', undefined, experimentJson(row)),
@@ -341,7 +349,14 @@ export function registerExperimentRoutes(app: Hono<AppEnv>) {
     if (used < 100000) variations.push({ variation: baseline.variation, weight: 100000 - used, untracked: true } as any);
     const rollout = { kind: 'experiment', seed: Math.floor(Math.random() * 2 ** 31), contextKind: x.context_kind, bucketBy: 'key', variations };
     const b = await body<{ comment?: string }>(c as C);
-    const res = await hubFor(c.env, r!.e.id).updateFlagEnv(r!.e.id, x.flag_key, setServe(cfg, x.rule_id, { rollout }), fe.version, actorOf(c as C),
+    let startCfg = setServe(cfg, x.rule_id, { rollout });
+    if (x.holdout_key) {
+      // Contexts in the holdout fail this prerequisite and get the flag's off variation, so they are never exposed.
+      const h = await c.env.DB.prepare("SELECT flag_key FROM holdouts WHERE env_id = ? AND key = ? AND status = 'enabled'").bind(r!.e.id, x.holdout_key).first<any>();
+      if (!h) return apiError(c as C, 400, 'The experiment\'s holdout has ended');
+      startCfg = { ...startCfg, prerequisites: [...(startCfg.prerequisites ?? []).filter((q: any) => q.key !== h.flag_key), { key: h.flag_key, variation: 1 }] };
+    }
+    const res = await hubFor(c.env, r!.e.id).updateFlagEnv(r!.e.id, x.flag_key, startCfg, fe.version, actorOf(c as C),
       b?.comment || `Started experiment ${x.name}`, 'start-experiment');
     if (!res.ok) return apiError(c as C, (res as any).status, (res as any).error);
     const prev = previous.rollout ? { rollout: previous.rollout } : { variation: previous.variation };
@@ -370,7 +385,9 @@ export function registerExperimentRoutes(app: Hono<AppEnv>) {
       const cfg = JSON.parse(fe.config);
       if (serveAt(cfg, x.rule_id)) {
         const serve = b.winnerVariation !== undefined ? { variation: b.winnerVariation } : JSON.parse(x.previous_serve ?? '{"variation":0}');
-        const res = await hubFor(c.env, r!.e.id).updateFlagEnv(r!.e.id, x.flag_key, setServe(cfg, x.rule_id, serve), null, actorOf(c as C),
+        let stopCfg = setServe(cfg, x.rule_id, serve);
+        if (x.holdout_key) stopCfg = { ...stopCfg, prerequisites: (stopCfg.prerequisites ?? []).filter((q: any) => !String(q.key).startsWith('holdout-')) };
+        const res = await hubFor(c.env, r!.e.id).updateFlagEnv(r!.e.id, x.flag_key, stopCfg, null, actorOf(c as C),
           b.comment || (b.winnerVariation !== undefined ? `Shipped the winner of ${x.name}` : `Stopped experiment ${x.name}`), 'stop-experiment');
         if (!res.ok) return apiError(c as C, (res as any).status, (res as any).error);
       }

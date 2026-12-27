@@ -119,6 +119,7 @@ export function ldFlag(f: any, projectKey: string, envs: { key: string; name: st
     defaults: { onVariation: f.default_on ?? 0, offVariation: f.default_off ?? (f.kind === 'boolean' ? 1 : Math.max(0, n - 1)) },
     // Flagwire's own names, kept for older scripts.
     flagwireKind: f.kind, updatedAt: f.updated_at,
+    ...(f.migration_settings ? (({ contextKind, stageCount }) => ({ purpose: 'migration', migrationSettings: { contextKind, stageCount } }))(JSON.parse(f.migration_settings)) : {}),
   };
   if (envs) {
     out.environments = Object.fromEntries(envs.map((e) => [e.key, ldEnvConfig(e.config, {
