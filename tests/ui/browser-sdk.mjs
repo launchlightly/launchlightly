@@ -25,6 +25,10 @@ const toggle = (flag, on) => fetch(`${S.base}/api/v2/flags/${S.project}/${flag}/
 await toggle('spike-flag', false);
 const browser = await chromium.launch();
 const page = await browser.newPage();
+const diag = [];
+page.on('console', (m) => diag.push(`console ${m.type()}: ${m.text()}`));
+page.on('requestfailed', (rq) => diag.push(`failed ${rq.method()} ${rq.url()}: ${rq.failure()?.errorText}`));
+page.on('response', (rs) => { if (rs.status() >= 400) diag.push(`${rs.status()} ${rs.request().method()} ${rs.url()}`); });
 // A page on another origin (different host and port) so the SDK's requests are cross-origin.
 await page.route('http://localhost:9999/**', (route) => route.fulfill({
   contentType: 'text/html', body: `<!doctype html><html><body><script>${sdkJs}</script></body></html>`,
@@ -38,9 +42,9 @@ try {
     window.changes = [];
     client.on('change:spike-flag', () => window.changes.push(client.variation('spike-flag', 'x')));
     const r = await client.start({ timeout: 10 });
-    return { status: r.status, spike: client.variation('spike-flag', 'x'), theme: client.variation('checkout-theme', 'x'), uploads: client.variation('max-uploads', 'hidden') };
+    return { status: r.status, error: String(r.error?.message ?? r.error ?? ''), spike: client.variation('spike-flag', 'x'), theme: client.variation('checkout-theme', 'x'), uploads: client.variation('max-uploads', 'hidden') };
   }, { id: S.clientSideId, base: S.base });
-  check('browser SDK starts from another origin (CORS)', init.status === 'complete', init.status);
+  check('browser SDK starts from another origin (CORS)', init.status === 'complete', `${init.status} ${init.error} | ${diag.slice(0, 6).join(' | ')}`);
   check('browser SDK gets evaluated values', init.spike === false && init.theme === 'modern');
   check('mobile-only flag stays hidden from the browser', init.uploads === 'hidden');
 
@@ -51,7 +55,7 @@ try {
   await page.evaluate(() => window.client.flush());
   check('browser events accepted', true);
 } catch (e) {
-  check('browser SDK', false, e.message);
+  check('browser SDK', false, `${e.message} | ${diag.slice(0, 6).join(' | ')}`);
 } finally {
   await browser.close();
 }
