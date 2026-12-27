@@ -133,7 +133,13 @@ export function applyJsonPatch<T>(input: T, ops: PatchOp[]): T {
     };
     switch (op.op) {
       case 'add': set(structuredClone(op.value), true); break;
-      case 'replace': get(doc, op.path); set(structuredClone(op.value), false); break;
+      case 'replace': {
+        // Lenient like LaunchDarkly's API: replacing a missing object member adds it.
+        const [parent] = walk(doc, parts);
+        if (Array.isArray(parent) || parent === null || typeof parent !== 'object') get(doc, op.path);
+        set(structuredClone(op.value), false);
+        break;
+      }
       case 'remove': remove(parts); break;
       case 'copy': set(structuredClone(get(doc, op.from!)), true); break;
       case 'move': { const v = get(doc, op.from!); remove(parsePointer(op.from!)); set(v, true); break; }

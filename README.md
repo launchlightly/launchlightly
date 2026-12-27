@@ -22,7 +22,8 @@ Self-hosted feature flags on Cloudflare Workers that work with LaunchDarkly's op
 | Big segments | Up to 100,000 keys per segment (`BIG_SEGMENT_LIMIT`), uploaded from a CSV or changed through LaunchDarkly's member API (`POST .../contexts` with `included`/`excluded` `add`/`remove`). Members are merged into the payload, so every SDK evaluates them with no Redis or DynamoDB big segment store |
 | Experiments | Metrics (custom conversion or numeric, page view, click), experiments on a flag rule with treatments and traffic allocation, exposures from the SDKs' `inExperiment` feature events, conversions from custom, page view and click events, Bayesian results (rate or mean, change against the baseline with a 90% interval, chance to be best), stop or ship a winner. Browser SDKs get page view and click goals from `/sdk/goals` |
 | Insights | Evaluation counts per flag and variation from SDK summary events, custom event counts, connected SDKs from diagnostic events, a contexts browser and a live events view (the last two need `EVENTS_MODE=full`) |
-| REST API | `/api/v2` with API access tokens, JSON Patch and a subset of LaunchDarkly's semantic patch instructions |
+| REST API | `/api/v2` in LaunchDarkly's shapes (projects, environments, flags, segments, metrics, members), with API access tokens, pagination, filters, JSON Patch on LaunchDarkly's paths and a subset of its semantic patch instructions. Tested with LaunchDarkly's Terraform provider (create, change, a clean second plan, destroy) |
+| Code references | The API that LaunchDarkly's `ld-find-code-refs` reports to, and a Code references tab on each flag. Tested with the real tool, including flags removed from code |
 | Team | Members with admin, writer and reader roles; added by an admin with a one-time password (no email is sent) |
 | Scheduled changes | Turn a flag on or off at a set time, run by the environment's Durable Object alarm |
 | Flag Delivery v2 | `/sdk/poll` and `/sdk/stream` with full and incremental transfers, `basis` resume, and the client-side `/sdk/poll/eval` and `/sdk/stream/eval` paths. Checked with the Node.js SDK's new data system (`dataSystem: {}`) |
@@ -148,6 +149,9 @@ npm run test:edge    # Cloudflare edge SDK reading the KV payload
 npm install --prefix tests/contract/mobile && npm run test:mobile   # React Native SDK
 npm run test:bigseg  # big segments
 npm run test:experiments  # metrics, experiments, browser goals
+npm run test:restapi # LaunchDarkly-shaped REST API
+PROVIDER_DIR=$(go env GOPATH)/bin npm run test:terraform   # after go install of the provider (see CI)
+LD_FIND_CODE_REFS=$(go env GOPATH)/bin/ld-find-code-refs npm run test:coderefs
 node tests/contract/android/prepare.mjs && (cd tests/contract/android && FLAGWIRE_ANDROID_STATE=$PWD/state.json gradle testDebugUnitTest)  # Android SDK
 npm run test:ruby    # needs: gem install launchdarkly-server-sdk
 npm run test:php     # needs: composer install -d tests/contract/php
@@ -169,13 +173,28 @@ Turn it on per environment in **Environments**. Browser SDKs must then send `has
 
 ## REST API
 
-Create a token under **Team and API**, then send it as the `Authorization` header. Paths and shapes follow LaunchDarkly's REST API v2 where Flagwire has the same feature; they are not identical, so check before pointing existing tooling at it.
+Create a token under **Team and API**, then send it as the `Authorization` header. Paths and response shapes follow LaunchDarkly's REST API v2 for the features Flagwire has, so tools built on it work by changing the host:
+
+```hcl
+provider "launchdarkly" {
+  access_token = var.flagwire_token
+  api_host     = "https://flags.example.com"
+}
+```
+
+```sh
+ld-find-code-refs --accessToken $TOKEN --projKey my-project --repoName my-repo --dir . --baseUri https://flags.example.com
+```
+
+Admins see each environment's SDK key (`apiKey`) in API responses, as in LaunchDarkly's; other roles get an empty value. The dashboard asks for Flagwire's own response shapes with the header `X-Flagwire-Shape: internal`.
 
 | Method | Path | What |
 | --- | --- | --- |
-| GET, POST | `/api/v2/projects` | List or create projects |
+| GET, POST | `/api/v2/projects` | List (`expand=environments`) or create projects (optionally with `environments`) |
+| GET, PATCH, DELETE | `/api/v2/projects/{p}` | One project with its environments |
+| GET | `/api/v2/projects/{p}/environments[/{e}]` | Environments |
 | POST, PATCH, DELETE | `/api/v2/projects/{p}/environments[/{e}]` | Environments; `.../apiKey` and `.../mobileKey` rotate keys |
-| GET, POST | `/api/v2/flags/{p}` | List or create flags |
+| GET, POST | `/api/v2/flags/{p}` | List (`limit`, `offset`, `env`, `filter=query:…,tags:a+b,archived:true`) or create flags |
 | GET, PATCH, DELETE | `/api/v2/flags/{p}/{f}` | PATCH takes plain settings, JSON Patch (`[ops]` or `{ patch, comment }`) or semantic patch (`Content-Type: application/json; domain-model=launchdarkly.semanticpatch`) |
 | PUT | `/api/v2/flags/{p}/{f}/environments/{e}` | Replace one environment's targeting (`{ config, version, comment }`) |
 | GET, POST, DELETE | `/api/v2/flags/{p}/{f}/environments/{e}/scheduled[/{id}]` | Scheduled changes |
@@ -186,6 +205,9 @@ Create a token under **Team and API**, then send it as the `Authorization` heade
 | GET | `/api/v2/auditlog` | Audit log (`project`, `env`, `kind`, `key`, `before`, `limit`) |
 | GET | `/api/v2/insights/{p}/{e}/flags[/{f}]`, `/api/v2/contexts/{p}/{e}`, `/api/v2/sdks/{p}/{e}` | Insights |
 | GET, POST, PATCH, DELETE | `/api/v2/metrics/{p}[/{m}]` | Metrics |
+| GET, POST, PATCH, DELETE | `/api/v2/members[/{id}]` | Members (POST takes LaunchDarkly's list shape; `me` for yourself) |
+| GET, POST, PATCH, DELETE | `/api/v2/code-refs/repositories[/{repo}[/branches/{b}]]` | Code references (what ld-find-code-refs calls), plus `/extinctions` and `/statistics/{p}` |
+| GET | `/api/v2/caller-identity` | Who the token belongs to |
 | GET, POST, PATCH, DELETE | `/api/v2/projects/{p}/environments/{e}/experiments[/{x}]` | Experiments (`flagKey`, `ruleId`, `treatments` with `allocationPercent` and one `baseline`, `metrics`, `primaryMetric`) |
 | POST | `.../experiments/{x}/start`, `.../experiments/{x}/stop` | Start; stop (optionally `{ winnerVariation }` to ship it) |
 | GET | `.../experiments/{x}/results?metric=` | Results per treatment |

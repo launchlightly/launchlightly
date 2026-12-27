@@ -3,14 +3,19 @@ import type { SegmentConfig } from '../compile';
 import { hubFor } from '../sdk/stream';
 import { actorOf, allowed, apiError, AppEnv, body, C, envByKey, KEY_RE, projectByKey } from './util';
 import type { MemberChanges } from '../hub';
+import { applyJsonPatch } from '../semantic';
+import { ValidationError } from '../compile';
 
-function segmentJson(r: any) {
+function segmentJson(r: any, projectKey = '', envKey = '') {
   const cfg = JSON.parse(r.config) as SegmentConfig;
   return {
     key: r.key, name: r.name, description: r.description, version: r.version, updatedAt: r.updated_at, ...cfg,
+    // Rules carry both Flagwire's `id` and LaunchDarkly's `_id`.
+    rules: (cfg.rules ?? []).map((x) => ({ ...x, _id: x.id, clauses: x.clauses.map((cl) => ({ contextKind: 'user', ...cl, negate: !!cl.negate })) })),
     unbounded: !!r.unbounded, unboundedContextKind: r.unbounded_context_kind ?? 'user', memberCount: r.member_count ?? 0,
     // LaunchDarkly's field names for the same things.
-    creationDate: r.created_at, lastModifiedDate: r.updated_at, _version: r.version, deleted: false, tags: [],
+    creationDate: r.created_at, lastModifiedDate: r.updated_at, _version: r.version, deleted: false, tags: JSON.parse(r.tags ?? '[]'),
+    generation: 0, _links: { self: { href: `/api/v2/segments/${projectKey}/${envKey}/${r.key}`, type: 'application/json' } },
   };
 }
 
@@ -41,12 +46,17 @@ async function writeSegment(c: C, r: { p: any; e: any }, key: string, b: any) {
     included: b.included ?? [], excluded: b.excluded ?? [],
     includedContexts: b.includedContexts ?? [], excludedContexts: b.excludedContexts ?? [], rules: (b.rules ?? []).map((x: any) => ({ ...x, id: x.id ?? x._id ?? crypto.randomUUID() })),
   };
+  config.rules = config.rules.map((x: any) => {
+    const { _id, ...rest } = x;
+    return { ...rest, clauses: (x.clauses ?? []).map(({ _id: _c, ...cl }: any) => cl) };
+  });
   const res = await hubFor(c.env, r.e.id).upsertSegment(r.e.id, key, {
     name: b.name || key, description: b.description ?? '', config, unbounded: !!b.unbounded, unboundedContextKind: b.unboundedContextKind,
   }, b.version ?? null, actorOf(c), b.comment ?? '');
   if (!res.ok) return apiError(c, (res as any).status, (res as any).error);
+  if (Array.isArray(b.tags)) await c.env.DB.prepare('UPDATE segments SET tags = ? WHERE env_id = ? AND key = ?').bind(JSON.stringify(b.tags.map(String)), r.e.id, key).run();
   const row = await c.env.DB.prepare('SELECT * FROM segments WHERE env_id = ? AND key = ?').bind(r.e.id, key).first<any>();
-  return c.json(segmentJson(row));
+  return c.json(segmentJson(row, r.p.key, r.e.key));
 }
 
 async function changeMembers(c: C, changes: MemberChanges, comment = '') {
@@ -63,7 +73,7 @@ export function registerSegmentRoutes(app: Hono<AppEnv>) {
     const r = await resolve(c as C);
     if (!r) return apiError(c as C, 404, 'Environment not found');
     const rows = await c.env.DB.prepare('SELECT * FROM segments WHERE env_id = ? ORDER BY key').bind(r.e.id).all<any>();
-    const items = rows.results.map(segmentJson);
+    const items = rows.results.map((x) => segmentJson(x, r.p.key, r.e.key));
     return c.json({ items, totalCount: items.length });
   });
 
@@ -71,7 +81,7 @@ export function registerSegmentRoutes(app: Hono<AppEnv>) {
     const r = await resolve(c as C);
     if (!r) return apiError(c as C, 404, 'Environment not found');
     const row = await c.env.DB.prepare('SELECT * FROM segments WHERE env_id = ? AND key = ?').bind(r.e.id, c.req.param('s')).first<any>();
-    return row ? c.json(segmentJson(row)) : apiError(c as C, 404, 'Segment not found');
+    return row ? c.json(segmentJson(row, r.p.key, r.e.key)) : apiError(c as C, 404, 'Segment not found');
   });
 
   // Create (LaunchDarkly's POST shape: { key, name, description, unbounded, unboundedContextKind }).
@@ -94,6 +104,25 @@ export function registerSegmentRoutes(app: Hono<AppEnv>) {
     const b = await body<any>(c as C);
     if (!b) return apiError(c as C, 400, 'Send JSON');
     return writeSegment(c as C, r, c.req.param('s')!, b);
+  });
+
+  // PATCH with JSON Patch ([ops] or { patch, comment }) against the GET document, or plain fields.
+  app.patch('/api/v2/segments/:p/:e/:s', async (c) => {
+    if (!allowed(c as C, 'writer')) return apiError(c as C, 403, 'Readers cannot change segments');
+    const r = await resolve(c as C);
+    if (!r) return apiError(c as C, 404, 'Environment not found');
+    const row = await c.env.DB.prepare('SELECT * FROM segments WHERE env_id = ? AND key = ?').bind(r.e.id, c.req.param('s')).first<any>();
+    if (!row) return apiError(c as C, 404, 'Segment not found');
+    const raw = await body<any>(c as C);
+    const doc = segmentJson(row, r.p.key, r.e.key);
+    const ops = Array.isArray(raw) ? raw : Array.isArray(raw?.patch) ? raw.patch : null;
+    let next: any;
+    try { next = ops ? applyJsonPatch(doc, ops) : { ...doc, ...(raw ?? {}) }; } catch (e) {
+      if (e instanceof ValidationError) return apiError(c as C, 400, e.message);
+      throw e;
+    }
+    if (next.key !== doc.key || next.unbounded !== doc.unbounded) return apiError(c as C, 400, 'key and unbounded cannot be changed');
+    return writeSegment(c as C, r, row.key, { ...next, version: row.version, comment: raw?.comment ?? '' });
   });
 
   app.delete('/api/v2/segments/:p/:e/:s', async (c) => {

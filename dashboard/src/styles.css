@@ -88,6 +88,7 @@ tr.clickable { cursor: pointer; } tr.clickable:hover td { background: var(--soft
 .auth-card { width: min(400px, 100%); }
 .empty { text-align: center; padding: 40px 16px; color: var(--muted); }
 pre.json { background: var(--soft); border-radius: 8px; padding: 10px; overflow: auto; max-height: 300px; margin: 0; font-size: 12px; }
+pre.code { background: var(--soft); border-radius: 8px; padding: 8px 10px; overflow: auto; margin: 0; font-size: 12px; white-space: pre; }
 .diff { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .vari { display: grid; grid-template-columns: 24px 1fr 1fr 28px; gap: 6px; align-items: center; margin-bottom: 6px; }

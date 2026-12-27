@@ -1,6 +1,8 @@
 import type { Hono } from 'hono';
 import { hashPassword, newId, now, randomHex, sha256 } from '../crypto';
 import { actorOf, allowed, apiError, AppEnv, auditStmt, body, C, Role } from './util';
+import { ldMember, page, wantsInternal } from './ldshape';
+import { applyJsonPatch } from '../semantic';
 
 const ROLES: Role[] = ['admin', 'writer', 'reader'];
 const RANK: Record<Role, number> = { reader: 0, writer: 1, admin: 2 };
@@ -8,14 +10,42 @@ const RANK: Record<Role, number> = { reader: 0, writer: 1, admin: 2 };
 export function registerTeamRoutes(app: Hono<AppEnv>) {
   // ---- members ----
   app.get('/api/v2/members', async (c) => {
-    const rows = await c.env.DB.prepare('SELECT id, email, name, role, created_at FROM users ORDER BY created_at').all<any>();
-    return c.json({ items: rows.results.map((u) => ({ _id: u.id, email: u.email, name: u.name, role: u.role, creationDate: u.created_at })) });
+    const rows = await c.env.DB.prepare('SELECT * FROM users ORDER BY created_at').all<any>();
+    return c.json(page(c, rows.results.map(ldMember), '/api/v2/members'));
+  });
+
+  app.get('/api/v2/members/:id', async (c) => {
+    const id = c.req.param('id') === 'me' ? c.get('user').id : c.req.param('id');
+    const u = await c.env.DB.prepare('SELECT * FROM users WHERE id = ?').bind(id).first<any>();
+    return u ? c.json(ldMember(u)) : apiError(c as C, 404, 'Member not found');
   });
 
   // Adds a member with a one-time password to hand over. No email is sent.
   app.post('/api/v2/members', async (c) => {
     if (!allowed(c as C, 'admin')) return apiError(c as C, 403, 'Only admins can add members');
-    const b = await body<{ email: string; name?: string; role?: Role }>(c as C);
+    const raw = await body<any>(c as C);
+    // LaunchDarkly's shape: an array of { email, firstName, lastName, role }. Answers { items }.
+    if (Array.isArray(raw)) {
+      const items: any[] = [];
+      for (const m of raw) {
+        const role = m.role === 'owner' ? 'admin' : (m.role ?? 'reader');
+        if (!m.email?.includes('@') || !ROLES.includes(role)) return apiError(c as C, 400, `Check the email and role of ${m.email}`);
+        const email = m.email.toLowerCase().trim();
+        if (await c.env.DB.prepare('SELECT 1 FROM users WHERE email = ?').bind(email).first()) return apiError(c as C, 409, `${email} is already a member`);
+        const password = randomHex(10);
+        const id = newId();
+        const name = [m.firstName, m.lastName].filter(Boolean).join(' ') || email;
+        await c.env.DB.batch([
+          c.env.DB.prepare('INSERT INTO users (id, email, name, password_hash, role, created_at, first_name, last_name) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+            .bind(id, email, name, await hashPassword(password), role, now(), m.firstName ?? null, m.lastName ?? null),
+          auditStmt(c.env, actorOf(c as C), null, null, 'member', email, 'add', '', undefined, { email, role }),
+        ]);
+        const u = await c.env.DB.prepare('SELECT * FROM users WHERE id = ?').bind(id).first<any>();
+        items.push({ ...ldMember(u), temporaryPassword: password });
+      }
+      return c.json({ items, totalCount: items.length, _links: { self: { href: '/api/v2/members', type: 'application/json' } } }, 201);
+    }
+    const b = raw as { email: string; name?: string; role?: Role } | null;
     if (!b?.email?.includes('@')) return apiError(c as C, 400, 'Enter a valid email');
     const role = b.role ?? 'writer';
     if (!ROLES.includes(role)) return apiError(c as C, 400, 'Role must be admin, writer or reader');
@@ -33,10 +63,18 @@ export function registerTeamRoutes(app: Hono<AppEnv>) {
 
   app.patch('/api/v2/members/:id', async (c) => {
     if (!allowed(c as C, 'admin')) return apiError(c as C, 403, 'Only admins can change roles');
-    const b = await body<{ role: Role }>(c as C);
-    if (!b || !ROLES.includes(b.role)) return apiError(c as C, 400, 'Role must be admin, writer or reader');
     const u = await c.env.DB.prepare('SELECT * FROM users WHERE id = ?').bind(c.req.param('id')).first<any>();
     if (!u) return apiError(c as C, 404, 'Member not found');
+    const raw = await body<any>(c as C);
+    const ops = Array.isArray(raw) ? raw : Array.isArray(raw?.patch) ? raw.patch : null;
+    let b: any;
+    try { b = ops ? applyJsonPatch(ldMember(u), ops) : raw; } catch (e: any) { return apiError(c as C, 400, e.message); }
+    if (b?.role === 'owner') b.role = 'admin';
+    if (!b || !ROLES.includes(b.role)) return apiError(c as C, 400, 'Role must be admin, writer or reader');
+    if (ops && (b.firstName !== (u.first_name ?? u.name ?? '') || b.lastName !== (u.last_name ?? ''))) {
+      await c.env.DB.prepare('UPDATE users SET first_name = ?, last_name = ?, name = ? WHERE id = ?')
+        .bind(b.firstName ?? null, b.lastName ?? null, [b.firstName, b.lastName].filter(Boolean).join(' ') || u.email, u.id).run();
+    }
     if (u.role === 'admin' && b.role !== 'admin') {
       const admins = await c.env.DB.prepare("SELECT COUNT(*) AS n FROM users WHERE role = 'admin'").first<{ n: number }>();
       if ((admins?.n ?? 0) <= 1) return apiError(c as C, 400, 'Keep at least one admin');
@@ -45,7 +83,8 @@ export function registerTeamRoutes(app: Hono<AppEnv>) {
       c.env.DB.prepare('UPDATE users SET role = ? WHERE id = ?').bind(b.role, u.id),
       auditStmt(c.env, actorOf(c as C), null, null, 'member', u.email, 'change-role', '', { role: u.role }, { role: b.role }),
     ]);
-    return c.json({ _id: u.id, email: u.email, role: b.role });
+    const after = await c.env.DB.prepare('SELECT * FROM users WHERE id = ?').bind(u.id).first<any>();
+    return c.json(wantsInternal(c as C) ? { _id: u.id, email: u.email, role: b.role } : ldMember(after));
   });
 
   app.delete('/api/v2/members/:id', async (c) => {
