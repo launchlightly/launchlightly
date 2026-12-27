@@ -81,7 +81,7 @@ export function registerServerRoutes(app: Hono<{ Bindings: Env }>) {
     if (!context) return c.text('Invalid context', 400);
     const res = await payloadOr503(c, envId);
     if (!res) return c.text('Environment not ready', 503);
-    return c.json(await evaluateAll(res.payload, context, { clientSideOnly: false, withReasons: c.req.query('withReasons') === 'true' }));
+    return c.json(await evaluateAll(res.payload, context, { withReasons: c.req.query('withReasons') === 'true' }));
   };
   for (const p of ['/sdk/evalx/contexts/:ctx', '/sdk/evalx/users/:ctx']) app.get(p, (c) => evalx(c, decodeContext(c.req.param('ctx')!)));
   for (const p of ['/sdk/evalx/context', '/sdk/evalx/user']) app.on('REPORT', p, async (c) => evalx(c, await readJsonBody(c.req.raw)));

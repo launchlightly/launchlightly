@@ -51,3 +51,27 @@ export function timingSafeEqual(a: string, b: string): boolean {
   for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
   return diff === 0;
 }
+
+async function sealKey(secret: string): Promise<CryptoKey> {
+  const raw = await crypto.subtle.digest('SHA-256', enc.encode(`${secret}:flagwire-sdk-keys`));
+  return crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['encrypt', 'decrypt']);
+}
+
+/** AES-GCM with a key derived from SESSION_SECRET. Output: base64(iv | ciphertext). */
+export async function seal(secret: string, text: string): Promise<string> {
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await sealKey(secret), enc.encode(text)));
+  const all = new Uint8Array(iv.length + ct.length);
+  all.set(iv); all.set(ct, iv.length);
+  return btoa(String.fromCharCode(...all));
+}
+
+export async function unseal(secret: string, sealed: string): Promise<string | null> {
+  try {
+    const all = Uint8Array.from(atob(sealed), (c) => c.charCodeAt(0));
+    const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: all.slice(0, 12) }, await sealKey(secret), all.slice(12));
+    return new TextDecoder().decode(pt);
+  } catch {
+    return null;
+  }
+}

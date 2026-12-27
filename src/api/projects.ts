@@ -1,6 +1,6 @@
 import type { Hono } from 'hono';
 import type { Env } from '../env';
-import { newClientSideId, newId, newMobileKey, newSdkKey, now, sha256 } from '../crypto';
+import { newClientSideId, newId, newMobileKey, newSdkKey, now, seal, sha256 } from '../crypto';
 import { defaultEnvConfig } from '../compile';
 import { hubFor } from '../sdk/stream';
 import { forgetKey, invalidateKeyHash } from '../sdk/keys';
@@ -30,7 +30,8 @@ export async function createEnvironment(env: Env, projectId: string, key: string
   await env.DB.batch([
     env.DB.prepare(`INSERT INTO environments (id, project_id, key, name, color, client_side_id, mobile_key, sdk_key_hint, sort_order, created_at)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(id, projectId, key, name, color, newClientSideId(), mobileKey, sdkKey.slice(-6), order, t),
-    env.DB.prepare('INSERT INTO sdk_keys (hash, env_id, kind, created_at) VALUES (?, ?, ?, ?)').bind(await sha256(sdkKey), id, 'sdk', t),
+    env.DB.prepare('INSERT INTO sdk_keys (hash, env_id, kind, created_at, secret_enc) VALUES (?, ?, ?, ?, ?)')
+      .bind(await sha256(sdkKey), id, 'sdk', t, await seal(env.SESSION_SECRET, sdkKey)),
     env.DB.prepare('INSERT INTO sdk_keys (hash, env_id, kind, created_at) VALUES (?, ?, ?, ?)').bind(await sha256(mobileKey), id, 'mobile', t),
     ...flags.results.map((f) => env.DB.prepare('INSERT INTO flag_envs (flag_id, env_id, config, version, updated_at) VALUES (?, ?, ?, 0, ?)')
       .bind(f.id, id, JSON.stringify(defaultEnvConfig(f.kind, JSON.parse(f.variations).length)), t)),
@@ -162,7 +163,8 @@ export function registerProjectRoutes(app: Hono<AppEnv>) {
       ...old.results.map((k) => hours === 0
         ? c.env.DB.prepare('DELETE FROM sdk_keys WHERE hash = ?').bind(k.hash)
         : c.env.DB.prepare('UPDATE sdk_keys SET expires_at = ? WHERE hash = ?').bind(t + hours * 3600_000, k.hash)),
-      c.env.DB.prepare('INSERT INTO sdk_keys (hash, env_id, kind, created_at) VALUES (?, ?, ?, ?)').bind(await sha256(sdkKey), e.id, 'sdk', t),
+      c.env.DB.prepare('INSERT INTO sdk_keys (hash, env_id, kind, created_at, secret_enc) VALUES (?, ?, ?, ?, ?)')
+        .bind(await sha256(sdkKey), e.id, 'sdk', t, await seal(c.env.SESSION_SECRET, sdkKey)),
       c.env.DB.prepare('UPDATE environments SET sdk_key_hint = ? WHERE id = ?').bind(sdkKey.slice(-6), e.id),
       auditStmt(c.env, actorOf(c as C), p.id, e.id, 'environment', e.key, 'rotate-sdk-key', '', undefined, { oldKeyExpiresInHours: hours }),
     ]);

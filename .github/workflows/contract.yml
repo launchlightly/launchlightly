@@ -45,11 +45,14 @@ jobs:
       - name: .NET server SDK
         working-directory: tests/contract/dotnet
         run: dotnet run
-      - name: Dashboard smoke test
+      - name: Client-side and mobile endpoints
+        run: npm run test:client
+      - name: Browser SDK and dashboard in Chromium
         run: |
-          npm i --no-save playwright@1
+          npm i --no-save playwright@1 esbuild
           npx playwright install --with-deps chromium
-          node tests/ui/smoke.mjs
+          node tests/ui/browser-sdk.mjs
+          node tests/ui/smoke.mjs Segments
       - if: always()
         uses: actions/upload-artifact@v4
         with:

@@ -8,7 +8,11 @@ const out = new URL('./screenshots/', import.meta.url).pathname;
 mkdirSync(out, { recursive: true });
 const shot = (page, name) => page.screenshot({ path: `${out}${name}.png`, fullPage: true });
 let failures = 0;
-const check = (name, ok) => { if (!ok) failures++; console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}`); };
+const check = (name, ok, detail = '') => {
+  if (!ok) failures++;
+  console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}`);
+  if (!ok && process.env.GITHUB_ACTIONS) console.log(`::error title=${name}::${String(detail).replace(/\n/g, ' ').slice(0, 500)}`);
+};
 
 const browser = await chromium.launch();
 const page = await browser.newPage({ viewport: { width: 1360, height: 900 } });
@@ -68,11 +72,10 @@ try {
     await page.getByRole('heading', { name: extra }).waitFor();
     await shot(page, `09-${extra.toLowerCase().replace(/\W+/g, '-')}`);
   }
-  check('no page errors', errors.length === 0);
+  check('no page errors', errors.length === 0, errors.join(' | '));
   if (errors.length) console.log(errors.join('\n'));
 } catch (e) {
-  failures++;
-  console.log('FAIL ', e.message);
+  check('smoke test step', false, e.message);
   await shot(page, 'zz-failure');
 } finally {
   await browser.close();
