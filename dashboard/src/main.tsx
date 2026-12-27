@@ -22,7 +22,8 @@ function useHash() {
   }, []);
   return hash;
 }
-function AuthScreen({ setup, onDone }: { setup: boolean; onDone: () => void }) {
+function AuthScreen({ setup, onDone, sso }: { setup: boolean; onDone: () => void; sso?: { enabled: boolean; only: boolean } }) {
+  const ssoError = location.hash.startsWith('#/sso-error/') ? decodeURIComponent(location.hash.slice('#/sso-error/'.length)) : '';
   const [f, setF] = useState({ token: '', name: '', email: '', password: '' });
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
@@ -46,6 +47,8 @@ function AuthScreen({ setup, onDone }: { setup: boolean; onDone: () => void }) {
         <label className="field"><span>Password{setup && ' (10 characters or more)'}</span><input type="password" autoComplete={setup ? 'new-password' : 'current-password'} value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} required /></label>
         {err && <div className="danger-text small">{err}</div>}
         <button className="primary" disabled={busy}>{setup ? 'Create owner account' : 'Sign in'}</button>
+        {!setup && sso?.enabled && <a className="button" style={{ textAlign: 'center' }} href="/api/v2/auth/oidc/start">Sign in with single sign-on</a>}
+        {ssoError && <div className="danger-text small">{ssoError}</div>}
       </form>
     </div>
   );
@@ -161,9 +164,9 @@ function Shell({ user, onSignOut }: { user: User; onSignOut: () => void }) {
 }
 
 function App() {
-  const state = useAsync(() => api<{ setupRequired: boolean; user: User | null }>('/auth/state'), []);
+  const state = useAsync(() => api<{ setupRequired: boolean; user: User | null; sso?: { enabled: boolean; only: boolean } }>('/auth/state'), []);
   if (!state.data) return <div className="center-page muted">{state.error ?? 'Loading…'}</div>;
-  if (!state.data.user) return <AuthScreen setup={state.data.setupRequired} onDone={state.reload} />;
+  if (!state.data.user) return <AuthScreen setup={state.data.setupRequired} onDone={state.reload} sso={state.data.sso} />;
   return <Shell user={state.data.user} onSignOut={state.reload} />;
 }
 

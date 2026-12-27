@@ -78,6 +78,14 @@ export function EnvironmentsPage({ project, user, reloadProjects }: PageProps) {
               <div className="row"><Switch label="Secure mode" on={e.secureMode} disabled={!isAdmin}
                 onChange={(v) => call(() => api(`/projects/${project.key}/environments/${e.key}`, { method: 'PATCH', body: { secureMode: v } }), `Secure mode ${v ? 'on' : 'off'}`)} />
                 <span className="small muted">{e.secureMode ? 'On' : 'Off'}</span></div></div>
+            <div className="stack"><b className="small">Flag changes need an approved request</b>
+              <div className="row"><Switch label="Require approvals" on={!!e.approvalSettings?.required} disabled={!isAdmin}
+                onChange={(v) => call(() => api(`/projects/${project.key}/environments/${e.key}`, { method: 'PATCH', body: { approvalSettings: { ...(e.approvalSettings ?? {}), required: v, minNumApprovals: e.approvalSettings?.minNumApprovals ?? 1 } } }), `Approvals ${v ? 'required' : 'off'}`)} />
+                {e.approvalSettings?.required && <label className="row small">Approvals needed <input type="number" min={1} max={10} style={{ width: 60 }} value={e.approvalSettings.minNumApprovals} disabled={!isAdmin}
+                  onChange={(x) => call(() => api(`/projects/${project.key}/environments/${e.key}`, { method: 'PATCH', body: { approvalSettings: { ...e.approvalSettings, minNumApprovals: Number(x.target.value) } } }), 'Saved')} /></label>}</div></div>
+            <div className="stack"><b className="small">Every change needs a comment</b>
+              <div className="row"><Switch label="Require comments" on={!!e.requireComments} disabled={!isAdmin}
+                onChange={(v) => call(() => api(`/projects/${project.key}/environments/${e.key}`, { method: 'PATCH', body: { requireComments: v } }), `Comments ${v ? 'required' : 'optional'}`)} /></div></div>
           </div>
           <details><summary className="small">SDK setup snippets</summary><Snippet env={e} origin={origin} /></details>
         </div>

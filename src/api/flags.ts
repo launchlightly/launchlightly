@@ -2,7 +2,9 @@ import type { Hono } from 'hono';
 import { newId, now } from '../crypto';
 import { defaultEnvConfig, FlagEnvConfig, FlagKind, validateVariations, ValidationError, Variation } from '../compile';
 import { hubFor } from '../sdk/stream';
-import { actorOf, allowed, apiError, AppEnv, auditStmt, body, C, envByKey, KEY_RE, projectByKey } from './util';
+import { actorOf, allowed, apiError, AppEnv, auditStmt, authorize, body, C, envByKey, KEY_RE, projectByKey } from './util';
+import { flagEnvActions, flagRes, flagSettingActions } from './policy';
+import { applyEnvInstructions } from '../semantic';
 import { applyJsonPatch, ENV_INSTRUCTIONS, FLAG_INSTRUCTIONS, Instruction, PatchOp } from '../semantic';
 import { fromLdEnvConfig, ldFlag, page, wantsInternal } from './ldshape';
 
@@ -85,6 +87,8 @@ async function updateSettings(c: C, p: any, f: any, b: any, comment: string): Pr
   const fields = ['name', 'description', 'tags', 'temporary', 'client_side', 'variations', 'archived', 'custom_properties', 'maintainer_id', 'deprecated', 'default_on', 'default_off'];
   const changed = fields.some((k) => next[k] !== f[k]);
   if (!changed) return f;
+  const acts = flagSettingActions(f, next);
+  if (!authorize(c, 'writer', acts, flagRes(p, null, f))) return apiError(c, 403, `Your role does not allow ${acts.join(', ')} on ${f.key}`);
   next.updated_at = now();
   next.version = (f.version ?? 1) + 1;
   await c.env.DB.batch([
@@ -111,6 +115,35 @@ async function envRows(c: C, flagId: string, envFilter?: string[]) {
     FROM flag_envs fe JOIN environments e ON e.id = fe.env_id WHERE fe.flag_id = ? ORDER BY e.sort_order`).bind(flagId).all<any>();
   return fes.results.filter((x) => !envFilter?.length || envFilter.includes(x.key))
     .map((x) => ({ key: x.key, name: x.name, config: JSON.parse(x.config), version: x.version, updatedAt: x.updated_at }));
+}
+
+/** Does this environment ask for approval before this flag's targeting changes? */
+export function approvalRequired(e: any, f: any): boolean {
+  const s = e.approval_settings ? JSON.parse(e.approval_settings) : null;
+  if (!s?.required) return false;
+  const tags: string[] = s.requiredApprovalTags ?? [];
+  return !tags.length || tags.some((t) => JSON.parse(f.tags ?? '[]').includes(t));
+}
+
+const approvalError = (c: C) => c.json({ code: 'approval_required', message: 'This environment requires an approved change request for flag changes. Request approval instead.' }, 403);
+
+/**
+ * Checks that the caller may make exactly these targeting changes (LaunchDarkly's flag
+ * actions, so custom roles can allow, say, only toggling in production) and that the
+ * environment doesn't require approval, then writes through the environment's hub.
+ */
+export async function writeEnv(c: C, p: any, e: any, f: any, cfg: FlagEnvConfig, expected: number | null, comment: string, action = 'update',
+  opts: { viaApproval?: boolean; actor?: any } = {}): Promise<Response | { version: number; config: FlagEnvConfig }> {
+  const cur = await c.env.DB.prepare('SELECT config FROM flag_envs WHERE flag_id = ? AND env_id = ?').bind(f.id, e.id).first<any>();
+  const actions = flagEnvActions(cur ? JSON.parse(cur.config) : {}, cfg);
+  if (!opts.viaApproval && !authorize(c, 'writer', actions.length ? actions : ['updateRules'], flagRes(p, e, f))) {
+    return apiError(c, 403, `Your role does not allow ${actions.join(', ') || 'changes'} on ${f.key} in ${e.key}`);
+  }
+  if (!opts.viaApproval && actions.length && approvalRequired(e, f)) return approvalError(c);
+  if (!opts.viaApproval && actions.length && e.require_comments && !comment?.trim()) return apiError(c, 400, 'This environment requires a comment with every change');
+  const res = await hubFor(c.env, e.id).updateFlagEnv(e.id, f.key, cfg, expected, opts.actor ?? actorOf(c), comment, action);
+  if (!res.ok) return apiError(c, (res as any).status, (res as any).error);
+  return (res as any).value;
 }
 
 /** The flag as the caller wants it: LaunchDarkly's shape, or Flagwire's for the dashboard. */
@@ -149,6 +182,15 @@ async function semanticPatch(c: C, p: any, f: any, b: any) {
     if (!b.environmentKey) return apiError(c, 400, 'environmentKey is required for targeting instructions');
     const e = await envByKey(c.env, p.id, b.environmentKey);
     if (!e) return apiError(c, 404, 'Environment not found');
+    const fe = await c.env.DB.prepare('SELECT config FROM flag_envs WHERE flag_id = ? AND env_id = ?').bind(f.id, e.id).first<any>();
+    let after: FlagEnvConfig;
+    try { after = applyEnvInstructions(JSON.parse(fe.config), envLevel); } catch (x) {
+      if (x instanceof ValidationError) return apiError(c, 400, x.message);
+      throw x;
+    }
+    const acts = flagEnvActions(JSON.parse(fe.config), after);
+    if (!authorize(c, 'writer', acts.length ? acts : ['updateRules'], flagRes(p, e, f))) return apiError(c, 403, `Your role does not allow ${acts.join(', ')} on ${f.key} in ${e.key}`);
+    if (acts.length && approvalRequired(e, f)) return approvalError(c);
     const res = await hubFor(c.env, e.id).applyInstructions(e.id, f.key, envLevel, null, actorOf(c), b.comment ?? '');
     if (!res.ok) return apiError(c, (res as any).status, (res as any).error);
   }
@@ -186,8 +228,8 @@ async function jsonPatch(c: C, p: any, f: any, ops: PatchOp[], comment: string) 
     const after = internal ? strip(next.environments[e.key]) : fromLdEnvConfig(next.environments[e.key]);
     if (JSON.stringify(after) === JSON.stringify(internal ? strip(before) : before)) continue;
     const row = await envByKey(c.env, p.id, e.key);
-    const r = await hubFor(c.env, row.id).updateFlagEnv(row.id, f.key, after, versions.get(e.key) ?? e.version, actorOf(c), comment, 'json-patch');
-    if (!r.ok) return apiError(c, (r as any).status, `${e.key}: ${(r as any).error}`);
+    const r = await writeEnv(c, p, row, f, after, versions.get(e.key) ?? e.version, comment, 'json-patch');
+    if (r instanceof Response) return r;
   }
   return c.json(await flagOut(c, p, res));
 }
@@ -239,7 +281,6 @@ export function registerFlagRoutes(app: Hono<AppEnv>) {
   });
 
   app.post('/api/v2/flags/:p', async (c) => {
-    if (!allowed(c as C, 'writer')) return apiError(c as C, 403, 'Readers cannot create flags');
     const p = await projectByKey(c.env, c.req.param('p')!);
     if (!p) return apiError(c as C, 404, 'Project not found');
     const b = await body<{
@@ -248,6 +289,7 @@ export function registerFlagRoutes(app: Hono<AppEnv>) {
       defaults?: { onVariation: number; offVariation: number };
     }>(c as C);
     if (!b || !KEY_RE.test(b.key ?? '')) return apiError(c as C, 400, 'Flag key may use letters, numbers, dots, dashes and underscores');
+    if (!authorize(c as C, 'writer', ['createFlag'], flagRes(p, null, { key: b.key, tags: JSON.stringify(b.tags ?? []) }))) return apiError(c as C, 403, 'Your role does not allow creating flags here');
     const kind = inferKind(b);
     const lb = b as any;
     if (b.variations) b.variations = b.variations.map((v: any) => ({ value: v.value, ...(v.name ? { name: v.name } : {}), ...(v.description ? { description: v.description } : {}) }));
@@ -299,7 +341,6 @@ export function registerFlagRoutes(app: Hono<AppEnv>) {
   // - JSON Patch: [ops] or { patch: [ops], comment? } against the document GET returns
   // - plain settings: { name?, description?, tags?, temporary?, variations?, clientSideAvailability? }
   app.patch('/api/v2/flags/:p/:f', async (c) => {
-    if (!allowed(c as C, 'writer')) return apiError(c as C, 403, 'Readers cannot change flags');
     const r = await loadFlag(c as C);
     if (r.error) return r.error;
     const raw = await body<any>(c as C);
@@ -313,7 +354,6 @@ export function registerFlagRoutes(app: Hono<AppEnv>) {
 
   // Replace one environment's targeting. `version` must match what the editor loaded.
   app.put('/api/v2/flags/:p/:f/environments/:e', async (c) => {
-    if (!allowed(c as C, 'writer')) return apiError(c as C, 403, 'Readers cannot change flags');
     const r = await loadFlag(c as C);
     if (r.error) return r.error;
     const e = await envByKey(c.env, r.p.id, c.req.param('e')!);
@@ -321,13 +361,12 @@ export function registerFlagRoutes(app: Hono<AppEnv>) {
     const b = await body<{ config: FlagEnvConfig; version?: number; comment?: string }>(c as C);
     if (!b?.config) return apiError(c as C, 400, 'Send { config, version }');
     const cfg: FlagEnvConfig = fromLdEnvConfig(b.config);
-    const res = await hubFor(c.env, e.id).updateFlagEnv(e.id, r.f.key, cfg, b.version ?? null, actorOf(c as C), b.comment ?? '');
-    if (!res.ok) return apiError(c as C, (res as any).status, (res as any).error);
-    return c.json({ ...(res as any).value.config, _version: (res as any).value.version });
+    const res = await writeEnv(c as C, r.p, e, r.f, cfg, b.version ?? null, b.comment ?? '');
+    if (res instanceof Response) return res;
+    return c.json({ ...res.config, _version: res.version });
   });
 
   app.post('/api/v2/flags/:p/:f/environments/:e/toggle', async (c) => {
-    if (!allowed(c as C, 'writer')) return apiError(c as C, 403, 'Readers cannot change flags');
     const r = await loadFlag(c as C);
     if (r.error) return r.error;
     const e = await envByKey(c.env, r.p.id, c.req.param('e')!);
@@ -336,14 +375,13 @@ export function registerFlagRoutes(app: Hono<AppEnv>) {
     if (typeof b?.on !== 'boolean') return apiError(c as C, 400, 'Send { on: true | false }');
     const fe = await c.env.DB.prepare('SELECT config FROM flag_envs WHERE flag_id = ? AND env_id = ?').bind(r.f.id, e.id).first<any>();
     const cfg = { ...JSON.parse(fe.config), on: b.on };
-    const res = await hubFor(c.env, e.id).updateFlagEnv(e.id, r.f.key, cfg, null, actorOf(c as C), b.comment ?? '', b.on ? 'turn-on' : 'turn-off');
-    if (!res.ok) return apiError(c as C, (res as any).status, (res as any).error);
-    return c.json({ on: b.on, _version: (res as any).value.version });
+    const res = await writeEnv(c as C, r.p, e, r.f, cfg, null, b.comment ?? '', b.on ? 'turn-on' : 'turn-off');
+    if (res instanceof Response) return res;
+    return c.json({ on: b.on, _version: res.version });
   });
 
   // Copy one environment's targeting to another (variations are shared, so indexes stay valid).
   app.post('/api/v2/flags/:p/:f/copy', async (c) => {
-    if (!allowed(c as C, 'writer')) return apiError(c as C, 403, 'Readers cannot change flags');
     const r = await loadFlag(c as C);
     if (r.error) return r.error;
     const b = await body<{ source: string; target: string; includeOn?: boolean; comment?: string }>(c as C);
@@ -353,15 +391,15 @@ export function registerFlagRoutes(app: Hono<AppEnv>) {
     const [sfe, dfe] = await Promise.all([src, dst].map((e) => c.env.DB.prepare('SELECT config FROM flag_envs WHERE flag_id = ? AND env_id = ?').bind(r.f.id, e.id).first<any>()));
     const cfg = JSON.parse(sfe.config);
     if (!b!.includeOn) cfg.on = JSON.parse(dfe.config).on;
-    const res = await hubFor(c.env, dst.id).updateFlagEnv(dst.id, r.f.key, cfg, null, actorOf(c as C), b!.comment || `Copied from ${src.name}`, 'copy');
-    if (!res.ok) return apiError(c as C, (res as any).status, (res as any).error);
-    return c.json({ ...cfg, _version: (res as any).value.version });
+    const res = await writeEnv(c as C, r.p, dst, r.f, cfg, null, b!.comment || `Copied from ${src.name}`, 'copy');
+    if (res instanceof Response) return res;
+    return c.json({ ...cfg, _version: res.version });
   });
 
   app.post('/api/v2/flags/:p/:f/archive', async (c) => {
-    if (!allowed(c as C, 'writer')) return apiError(c as C, 403, 'Readers cannot archive flags');
     const r = await loadFlag(c as C);
     if (r.error) return r.error;
+    if (!authorize(c as C, 'writer', ['archiveFlag'], flagRes(r.p, null, r.f))) return apiError(c as C, 403, 'Your role does not allow archiving this flag');
     const b = await body<{ archived: boolean; comment?: string }>(c as C);
     const archived = b?.archived !== false;
     if (archived) {
@@ -381,9 +419,9 @@ export function registerFlagRoutes(app: Hono<AppEnv>) {
   app.delete('/api/v2/flags/:p/:f', async (c) => {
     // The dashboard asks for archiving first; the API (Terraform, scripts) deletes directly, as LaunchDarkly's does.
     const internal = wantsInternal(c as C);
-    if (!allowed(c as C, internal ? 'admin' : 'writer')) return apiError(c as C, 403, internal ? 'Only admins can delete flags' : 'Readers cannot delete flags');
     const r = await loadFlag(c as C);
     if (r.error) return r.error;
+    if (!authorize(c as C, internal ? 'admin' : 'writer', ['deleteFlag'], flagRes(r.p, null, r.f))) return apiError(c as C, 403, internal ? 'Only admins can delete flags' : 'Your role does not allow deleting this flag');
     if (internal && !r.f.archived) return apiError(c as C, 400, 'Archive the flag before deleting it');
     if (!r.f.archived) {
       const deps = await c.env.DB.prepare(`SELECT DISTINCT f.key FROM flag_envs fe JOIN flags f ON f.id = fe.flag_id

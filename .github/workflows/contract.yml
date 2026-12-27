@@ -34,7 +34,7 @@ jobs:
       - run: npm run build
       - name: Start Flagwire locally
         run: |
-          printf 'SESSION_SECRET=ci-session-secret-0123456789abcdef\nADMIN_BOOTSTRAP_TOKEN=local-bootstrap-token\nEVENTS_MODE=full\n' > .dev.vars
+          printf 'SESSION_SECRET=ci-session-secret-0123456789abcdef\nADMIN_BOOTSTRAP_TOKEN=local-bootstrap-token\nEVENTS_MODE=full\nOIDC_ISSUER=http://127.0.0.1:8798\nOIDC_CLIENT_ID=flagwire-test\nOIDC_CLIENT_SECRET=test-client-secret\nOIDC_ALLOWED_DOMAINS=flagwire.test\n' > .dev.vars
           npx wrangler d1 migrations apply DB --local
           npx wrangler dev --port 8787 --ip 127.0.0.1 > wrangler.log 2>&1 &
           for i in $(seq 1 60); do curl -sf http://127.0.0.1:8787/status && exit 0; sleep 2; done
@@ -72,6 +72,8 @@ jobs:
         run: npm run test:experiments
       - name: REST API in LaunchDarkly's shapes
         run: npm run test:restapi
+      - name: Custom roles, teams, approvals and single sign-on
+        run: npm run test:access
       - uses: hashicorp/setup-terraform@v3
         with: { terraform_wrapper: false }
       - name: Build LaunchDarkly's Terraform provider and ld-find-code-refs
@@ -87,7 +89,7 @@ jobs:
           npm i --no-save playwright@1 esbuild
           npx playwright install --with-deps chromium
           node tests/ui/browser-sdk.mjs
-          node tests/ui/smoke.mjs Segments Insights Experiments "Team and API"
+          node tests/ui/smoke.mjs Segments Insights Experiments Approvals "Team and API" "Roles and teams"
       - if: always()
         uses: actions/upload-artifact@v4
         with:
@@ -114,7 +116,7 @@ jobs:
       - run: npm run build
       - name: Start Flagwire locally
         run: |
-          printf 'SESSION_SECRET=ci-session-secret-0123456789abcdef\nADMIN_BOOTSTRAP_TOKEN=local-bootstrap-token\nEVENTS_MODE=full\n' > .dev.vars
+          printf 'SESSION_SECRET=ci-session-secret-0123456789abcdef\nADMIN_BOOTSTRAP_TOKEN=local-bootstrap-token\nEVENTS_MODE=full\nOIDC_ISSUER=http://127.0.0.1:8798\nOIDC_CLIENT_ID=flagwire-test\nOIDC_CLIENT_SECRET=test-client-secret\nOIDC_ALLOWED_DOMAINS=flagwire.test\n' > .dev.vars
           npx wrangler d1 migrations apply DB --local
           npx wrangler dev --port 8787 --ip 127.0.0.1 > wrangler.log 2>&1 &
           for i in $(seq 1 60); do curl -sf http://127.0.0.1:8787/status && exit 0; sleep 2; done

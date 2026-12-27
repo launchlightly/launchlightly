@@ -13,6 +13,8 @@ import { registerInsightRoutes } from './api/insights';
 import { registerImportRoutes } from './api/importer';
 import { registerExperimentRoutes } from './api/experiments';
 import { registerCodeRefRoutes } from './api/coderefs';
+import { registerAccessRoutes } from './api/access';
+import { registerSsoRoutes } from './api/sso';
 import type { AppEnv } from './api/util';
 
 export { EnvHub } from './hub';
@@ -28,6 +30,7 @@ registerServerRoutes(app as unknown as Hono<{ Bindings: Env }>);
 
 // Dashboard API. Everything under /api/v2 except the auth routes needs a signed-in user.
 registerAuthRoutes(app);
+registerSsoRoutes(app);
 app.use('/api/v2/*', async (c, next) => {
   if (c.req.path.startsWith('/api/v2/auth/')) return next();
   return requireUser(c, next);
@@ -41,6 +44,7 @@ registerInsightRoutes(app);
 registerImportRoutes(app);
 registerExperimentRoutes(app);
 registerCodeRefRoutes(app);
+registerAccessRoutes(app);
 // Who is calling (LaunchDarkly's caller identity), and the API root.
 app.get('/api/v2/caller-identity', (c) => {
   const u = c.get('user');

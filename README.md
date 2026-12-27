@@ -25,6 +25,9 @@ Self-hosted feature flags on Cloudflare Workers that work with LaunchDarkly's op
 | REST API | `/api/v2` in LaunchDarkly's shapes (projects, environments, flags, segments, metrics, members), with API access tokens, pagination, filters, JSON Patch on LaunchDarkly's paths and a subset of its semantic patch instructions. Tested with LaunchDarkly's Terraform provider (create, change, a clean second plan, destroy) |
 | Code references | The API that LaunchDarkly's `ld-find-code-refs` reports to, and a Code references tab on each flag. Tested with the real tool, including flags removed from code |
 | Team | Members with admin, writer and reader roles; added by an admin with a one-time password (no email is sent) |
+| Custom roles and teams | Custom roles in LaunchDarkly's policy language (`effect`, `actions`, `resources` such as `proj/*:env/production:flag/*;tag`, deny wins), given to members directly or through teams. Tested with LaunchDarkly's Terraform provider (`launchdarkly_custom_role`, `launchdarkly_team`) |
+| Approvals | Per environment, flag changes can require approved change requests (minimum approvals, whether people may review their own) and a comment on every change. Requests are made from the dashboard or the API, reviewed, and applied |
+| Single sign-on | OpenID Connect (Okta, Microsoft Entra ID, Google, Auth0 and others) with PKCE; optional email domain allow-list, a default role for new people, and a setting that turns off password sign-in |
 | Scheduled changes | Turn a flag on or off at a set time, run by the environment's Durable Object alarm |
 | Flag Delivery v2 | `/sdk/poll` and `/sdk/stream` with full and incremental transfers, `basis` resume, and the client-side `/sdk/poll/eval` and `/sdk/stream/eval` paths. Checked with the Node.js SDK's new data system (`dataSystem: {}`) |
 | Edge SDK (Cloudflare) | Every change is mirrored to Workers KV under `LD-Env-{client-side ID}`, the key LaunchDarkly's Cloudflare SDK reads, so a Worker that binds the same KV namespace evaluates flags with no network call |
@@ -38,6 +41,8 @@ Self-hosted feature flags on Cloudflare Workers that work with LaunchDarkly's op
    - `ADMIN_BOOTSTRAP_TOKEN`: a token you type once on first visit to create the owner account.
 3. Open the Worker's URL, enter the setup token, and create your account. Then create a project; it comes with Production and Test environments.
 4. Copy the SDK key shown once after creating the project (or rotate one later from **Environments**).
+
+Optional variables (set them in the Worker's settings): `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` turn on single sign-on; register `https://<your worker>/api/v2/auth/oidc/callback` as the redirect URL at your identity provider. `OIDC_ALLOWED_DOMAINS` limits who can sign in, `OIDC_DEFAULT_ROLE` (reader, writer or none) sets the role of people signing in the first time, and `SSO_ONLY=true` turns off password sign-in.
 
 The free Workers plan works for trying it out. For production, use Workers Paid: on the free plan a long-lived SDK stream can be cut when its CPU time adds up, and SDKs then reconnect.
 
@@ -150,6 +155,7 @@ npm install --prefix tests/contract/mobile && npm run test:mobile   # React Nati
 npm run test:bigseg  # big segments
 npm run test:experiments  # metrics, experiments, browser goals
 npm run test:restapi # LaunchDarkly-shaped REST API
+npm run test:access  # custom roles, teams, approvals, single sign-on (needs the OIDC_* lines from CI in .dev.vars)
 PROVIDER_DIR=$(go env GOPATH)/bin npm run test:terraform   # after go install of the provider (see CI)
 LD_FIND_CODE_REFS=$(go env GOPATH)/bin/ld-find-code-refs npm run test:coderefs
 node tests/contract/android/prepare.mjs && (cd tests/contract/android && FLAGWIRE_ANDROID_STATE=$PWD/state.json gradle testDebugUnitTest)  # Android SDK
@@ -211,6 +217,11 @@ Admins see each environment's SDK key (`apiKey`) in API responses, as in LaunchD
 | GET, POST, PATCH, DELETE | `/api/v2/projects/{p}/environments/{e}/experiments[/{x}]` | Experiments (`flagKey`, `ruleId`, `treatments` with `allocationPercent` and one `baseline`, `metrics`, `primaryMetric`) |
 | POST | `.../experiments/{x}/start`, `.../experiments/{x}/stop` | Start; stop (optionally `{ winnerVariation }` to ship it) |
 | GET | `.../experiments/{x}/results?metric=` | Results per treatment |
+| GET, POST, PATCH, DELETE | `/api/v2/roles[/{key}]` | Custom roles (`policy` statements) |
+| GET, POST, PATCH, DELETE | `/api/v2/teams[/{key}]` | Teams; PATCH takes `addMembers`, `removeMembers`, `addCustomRoles`, `removeCustomRoles`, `addMaintainers`, `updateName` and similar instructions; `/maintainers` and `/roles` list them |
+| GET, POST, DELETE | `/api/v2/projects/{p}/flags/{f}/environments/{e}/approval-requests[/{id}]` | Change requests (`instructions` as semantic patch, or a full `config`) |
+| POST | `.../approval-requests/{id}/reviews`, `.../approval-requests/{id}/apply` | Approve, decline or comment (`kind`); apply once approved |
+| GET | `/api/v2/projects/{p}/environments/{e}/approval-requests` | All change requests in an environment |
 | POST | `/api/v2/import/launchdarkly` | Import a project from LaunchDarkly |
 
 Semantic patch instructions: `turnFlagOn`, `turnFlagOff`, `addTargets`, `removeTargets`, `replaceTargets`, `addRule`, `removeRule`, `replaceRules`, `updateRuleVariationOrRollout`, `updateRuleDescription`, `reorderRules`, `updateFallthroughVariationOrRollout`, `updateOffVariation`, `addPrerequisite`, `updatePrerequisite`, `removePrerequisite`, `replacePrerequisites`, `updateName`, `updateDescription`, `addTags`, `removeTags`, `markTemporary`, `markPermanent`, `archiveFlag`, `restoreFlag`. Variations are referenced by index (`"variation": 0`) rather than by variation id.

@@ -1,9 +1,10 @@
 import type { Context } from 'hono';
 import type { Actor, Env } from '../env';
 import { now } from '../crypto';
+import { evaluate, ResPart, Statement } from './policy';
 
 export type Role = 'admin' | 'writer' | 'reader';
-export interface SessionUser { id: string; email: string; name: string; role: Role; via: 'session' | 'token' }
+export interface SessionUser { id: string; email: string; name: string; role: Role; via: 'session' | 'token'; policies: Statement[] }
 export type AppEnv = { Bindings: Env; Variables: { user: SessionUser } };
 export type C = Context<AppEnv>;
 
@@ -21,6 +22,20 @@ export function actorOf(c: C): Actor {
 const RANK: Record<Role, number> = { reader: 0, writer: 1, admin: 2 };
 export function allowed(c: C, need: Role): boolean {
   return RANK[c.get('user').role] >= RANK[need];
+}
+
+/**
+ * May the caller take these actions on this resource? Admins always may. A deny in one
+ * of the caller's custom roles (directly or through a team) wins; otherwise the built-in
+ * role (at least `need`) or an allow in a custom role is enough.
+ */
+export function authorize(c: C, need: Role, actions: string[], res: ResPart[]): boolean {
+  const u = c.get('user');
+  if (u.role === 'admin') return true;
+  const verdict = u.policies?.length && actions.length ? evaluate(u.policies, actions, res) : 'none';
+  if (verdict === 'deny') return false;
+  if (RANK[u.role] >= RANK[need]) return true;
+  return verdict === 'allow';
 }
 
 export async function body<T = any>(c: C): Promise<T | null> {
