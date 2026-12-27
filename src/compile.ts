@@ -35,6 +35,8 @@ export interface FlagDef {
   variations: Variation[];
   salt: string;
   clientSide: { usingEnvironmentId: boolean; usingMobileKey: boolean };
+  /** Set for migration flags; SDKs read checkRatio to sample consistency checks. */
+  migration?: { checkRatio?: number };
 }
 
 export interface SegmentRule { id: string; clauses: Clause[]; weight?: number; bucketBy?: string; rolloutContextKind?: string }
@@ -182,6 +184,7 @@ export function compileFlag(def: FlagDef, cfg: FlagEnvConfig, version: number): 
     clientSide: def.clientSide.usingEnvironmentId,
     clientSideAvailability: def.clientSide,
     deleted: false,
+    ...(def.migration ? { migration: def.migration.checkRatio !== undefined ? { checkRatio: def.migration.checkRatio } : {} } : {}),
   };
 }
 

@@ -32,6 +32,11 @@ Self-hosted feature flags on Cloudflare Workers that work with LaunchDarkly's op
 | Notifications | Audit log subscriptions that post to Slack, Microsoft Teams, Mattermost and Datadog (`launchdarkly_audit_log_subscription` works for the last three) |
 | Flag triggers | A secret URL per trigger that turns a flag on or off when a monitoring tool calls it; turn off, change the action or make a new URL. Tested with `launchdarkly_flag_trigger` |
 | Data export | SDK events forwarded as they arrive to Segment, mParticle, Azure Event Hubs or any HTTP endpoint (signed). Kinesis, Pub/Sub and warehouse exports need LaunchDarkly's own cloud account and are not offered |
+| Migration flags | `purpose: "migration"` flags with 2, 4 or 6 stages and a check ratio, for the SDKs' migration API. Reads, writes, errors, latency and consistency checks from `migration_op` events are shown per stage. Tested with the Node.js SDK's `createMigration` |
+| Progressive and guarded rollouts | Release a variation in steps (percent and how long to hold it) on the default rule or any rule. A guarded rollout measures metrics on the new and old variation and rolls back by itself when one gets worse than its threshold |
+| Holdouts | A share of contexts kept out of the experiments that use the holdout |
+| Release pipelines | Phases of environments; starting a phase releases the flag to each one at once or by a progressive or guarded rollout |
+| Flag statuses | New, active, launched or inactive per environment (`/api/v2/flag-statuses`), and a Releases page listing flags ready to remove from code |
 | Scheduled changes | Turn a flag on or off at a set time, run by the environment's Durable Object alarm |
 | Flag Delivery v2 | `/sdk/poll` and `/sdk/stream` with full and incremental transfers, `basis` resume, and the client-side `/sdk/poll/eval` and `/sdk/stream/eval` paths. Checked with the Node.js SDK's new data system (`dataSystem: {}`) |
 | Edge SDK (Cloudflare) | Every change is mirrored to Workers KV under `LD-Env-{client-side ID}`, the key LaunchDarkly's Cloudflare SDK reads, so a Worker that binds the same KV namespace evaluates flags with no network call |
@@ -159,6 +164,7 @@ npm install --prefix tests/contract/mobile && npm run test:mobile   # React Nati
 npm run test:bigseg  # big segments
 npm run test:experiments  # metrics, experiments, browser goals
 npm run test:restapi # LaunchDarkly-shaped REST API
+npm run test:release  # migration flags, rollouts, holdouts, release pipelines, flag statuses
 npm run test:integrations  # webhooks, notifications, triggers, data export (local receivers on port 8799)
 npm run test:access  # custom roles, teams, approvals, single sign-on (needs the OIDC_* lines from CI in .dev.vars)
 PROVIDER_DIR=$(go env GOPATH)/bin npm run test:terraform   # after go install of the provider (see CI)
@@ -233,6 +239,13 @@ Admins see each environment's SDK key (`apiKey`) in API responses, as in LaunchD
 | POST | `/webhook/triggers/{id}/{secret}` | The trigger URL itself (no sign-in) |
 | GET, POST, PATCH, DELETE | `/api/v2/destinations[/{p}/{e}[/{id}]]` | Data export destinations |
 | GET | `/api/v2/auditlog/{id}` | One audit log entry in LaunchDarkly's shape |
+| GET | `/api/v2/projects/{p}/flags/{f}/environments/{e}/migration-metrics` | Migration health per stage (`hours`, default 24) |
+| GET, POST | `/api/v2/projects/{p}/flags/{f}/environments/{e}/rollouts[/{id}]` | Progressive and guarded rollouts (`kind`, `variation`, `stages`, `metrics`, `minSampleSize`); `.../{id}/stop` with `serve: control or release` |
+| GET, POST, PATCH | `/api/v2/projects/{p}/environments/{e}/holdouts[/{key}]` | Holdouts (`holdoutamount`); experiments take `holdoutKey` |
+| GET, POST, PUT, DELETE | `/api/v2/projects/{p}/release-pipelines[/{key}]` | Release pipelines; `/releases` lists flags in one |
+| GET, PUT, DELETE | `/api/v2/projects/{p}/flags/{f}/release` | Add a flag to a pipeline (`releasePipelineKey`); also `GET, PATCH, DELETE /api/v2/flags/{p}/{f}/release` |
+| PUT | `/api/v2/projects/{p}/flags/{f}/release/phases/{id}` | Start (`status: active`) or complete a phase |
+| GET | `/api/v2/flag-statuses/{p}/{e}[/{f}]`, `/api/v2/flag-status/{p}/{f}` | Flag statuses |
 | POST | `/api/v2/import/launchdarkly` | Import a project from LaunchDarkly |
 
 Semantic patch instructions: `turnFlagOn`, `turnFlagOff`, `addTargets`, `removeTargets`, `replaceTargets`, `addRule`, `removeRule`, `replaceRules`, `updateRuleVariationOrRollout`, `updateRuleDescription`, `reorderRules`, `updateFallthroughVariationOrRollout`, `updateOffVariation`, `addPrerequisite`, `updatePrerequisite`, `removePrerequisite`, `replacePrerequisites`, `updateName`, `updateDescription`, `addTags`, `removeTags`, `markTemporary`, `markPermanent`, `archiveFlag`, `restoreFlag`. Variations are referenced by index (`"variation": 0`) rather than by variation id.

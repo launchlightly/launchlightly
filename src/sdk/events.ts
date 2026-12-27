@@ -1,3 +1,4 @@
+import { recordMigrationOps } from '../release/migration';
 import { exportEvents } from '../integrations/export';
 import type { Context } from 'hono';
 import type { Env } from '../env';
@@ -27,7 +28,10 @@ export async function acceptEvents(c: Context<{ Bindings: Env }>, envId: string,
   source: Source = 'server', parsed?: unknown): Promise<Response> {
   const body = parsed === undefined ? await readEventBody(c.req.raw) : parsed;
   if (body && !diagnostic) {
-    const exp = exportEvents(c.env, envId, source, body).catch((e) => console.error('data export failed', e));
+    const exp = Promise.all([
+      exportEvents(c.env, envId, source, body).catch((e) => console.error('data export failed', e)),
+      recordMigrationOps(c.env, envId, body).catch((e) => console.error('migration events failed', e)),
+    ]);
     try { c.executionCtx.waitUntil(exp); } catch { await exp; }
   }
   if (body && (c.env.EVENTS_MODE ?? 'summary') !== 'off') {

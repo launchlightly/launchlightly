@@ -10,6 +10,10 @@ import { fromLdEnvConfig, ldFlag, page, wantsInternal } from './ldshape';
 
 const KINDS: FlagKind[] = ['boolean', 'string', 'number', 'json'];
 
+export const MIGRATION_STAGES: Record<number, string[]> = {
+  2: ['off', 'complete'], 4: ['off', 'shadow', 'live', 'complete'], 6: ['off', 'dualwrite', 'shadow', 'live', 'rampdown', 'complete'],
+};
+
 function flagJson(f: any) {
   return {
     key: f.key,
@@ -23,6 +27,7 @@ function flagJson(f: any) {
     archived: !!f.archived,
     creationDate: f.created_at,
     updatedAt: f.updated_at,
+    ...(f.migration_settings ? { purpose: 'migration', migrationSettings: JSON.parse(f.migration_settings) } : {}),
   };
 }
 
@@ -82,9 +87,15 @@ async function updateSettings(c: C, p: any, f: any, b: any, comment: string): Pr
     }
     next.variations = JSON.stringify(b.variations);
   }
+  if (f.migration_settings && b.migrationSettings && typeof b.migrationSettings === 'object') {
+    const m = { ...JSON.parse(f.migration_settings) };
+    if (typeof b.migrationSettings.checkRatio === 'number' && b.migrationSettings.checkRatio >= 0) m.checkRatio = Math.floor(b.migrationSettings.checkRatio);
+    if (typeof b.migrationSettings.contextKind === 'string') m.contextKind = b.migrationSettings.contextKind;
+    next.migration_settings = JSON.stringify(m);
+  }
   const archiveChange = typeof b.archived === 'boolean' && (b.archived ? 1 : 0) !== f.archived;
   if (archiveChange) { next.archived = b.archived ? 1 : 0; next.archived_at = b.archived ? now() : null; }
-  const fields = ['name', 'description', 'tags', 'temporary', 'client_side', 'variations', 'archived', 'custom_properties', 'maintainer_id', 'deprecated', 'default_on', 'default_off'];
+  const fields = ['name', 'description', 'tags', 'temporary', 'client_side', 'variations', 'archived', 'custom_properties', 'maintainer_id', 'deprecated', 'default_on', 'default_off', 'migration_settings'];
   const changed = fields.some((k) => next[k] !== f[k]);
   if (!changed) return f;
   const acts = flagSettingActions(f, next);
@@ -93,12 +104,13 @@ async function updateSettings(c: C, p: any, f: any, b: any, comment: string): Pr
   next.version = (f.version ?? 1) + 1;
   await c.env.DB.batch([
     c.env.DB.prepare(`UPDATE flags SET name = ?, description = ?, tags = ?, temporary = ?, client_side = ?, variations = ?, archived = ?, updated_at = ?,
-        custom_properties = ?, maintainer_id = ?, deprecated = ?, default_on = ?, default_off = ?, archived_at = ?, version = ? WHERE id = ?`)
+        custom_properties = ?, maintainer_id = ?, deprecated = ?, default_on = ?, default_off = ?, archived_at = ?, version = ?, migration_settings = ? WHERE id = ?`)
       .bind(next.name, next.description, next.tags, next.temporary, next.client_side, next.variations, next.archived, next.updated_at,
-        next.custom_properties ?? '{}', next.maintainer_id ?? null, next.deprecated ?? 0, next.default_on ?? null, next.default_off ?? null, next.archived_at ?? null, next.version, f.id),
+        next.custom_properties ?? '{}', next.maintainer_id ?? null, next.deprecated ?? 0, next.default_on ?? null, next.default_off ?? null, next.archived_at ?? null, next.version,
+        next.migration_settings ?? null, f.id),
     auditStmt(c.env, actorOf(c), p.id, null, 'flag', f.key, archiveChange ? (next.archived ? 'archive' : 'restore') : 'update-settings', comment, flagJson(f), flagJson(next)),
   ]);
-  if (next.variations !== f.variations || next.client_side !== f.client_side || archiveChange) await refreshAllEnvs(c, p.id, f.key);
+  if (next.variations !== f.variations || next.client_side !== f.client_side || next.migration_settings !== f.migration_settings || archiveChange) await refreshAllEnvs(c, p.id, f.key);
   return next;
 }
 
@@ -290,8 +302,20 @@ export function registerFlagRoutes(app: Hono<AppEnv>) {
     }>(c as C);
     if (!b || !KEY_RE.test(b.key ?? '')) return apiError(c as C, 400, 'Flag key may use letters, numbers, dots, dashes and underscores');
     if (!authorize(c as C, 'writer', ['createFlag'], flagRes(p, null, { key: b.key, tags: JSON.stringify(b.tags ?? []) }))) return apiError(c as C, 403, 'Your role does not allow creating flags here');
-    const kind = inferKind(b);
     const lb = b as any;
+    // Migration flags (LaunchDarkly's purpose "migration"): string variations, one per stage.
+    let migration: { contextKind: string; stageCount: number; checkRatio?: number } | null = null;
+    if (lb.purpose === 'migration') {
+      const stageCount = Number(lb.migrationSettings?.stageCount ?? 6);
+      const stages = MIGRATION_STAGES[stageCount];
+      if (!stages) return apiError(c as C, 400, 'migrationSettings.stageCount must be 2, 4 or 6');
+      migration = { contextKind: String(lb.migrationSettings?.contextKind ?? 'user'), stageCount };
+      if (typeof lb.migrationSettings?.checkRatio === 'number') migration.checkRatio = lb.migrationSettings.checkRatio;
+      b.kind = 'string';
+      b.variations = stages.map((v) => ({ value: v, name: v[0].toUpperCase() + v.slice(1) })) as any;
+      b.defaults = { onVariation: 0, offVariation: 0 };
+    }
+    const kind = inferKind(b);
     if (b.variations) b.variations = b.variations.map((v: any) => ({ value: v.value, ...(v.name ? { name: v.name } : {}), ...(v.description ? { description: v.description } : {}) }));
     if (!KINDS.includes(kind)) return apiError(c as C, 400, 'Kind must be boolean, string, number or json');
     const variations = kind === 'boolean' && !b.variations ? [{ value: true }, { value: false }] : (b.variations ?? []);
@@ -318,6 +342,7 @@ export function registerFlagRoutes(app: Hono<AppEnv>) {
       client_side: JSON.stringify(clientSide), salt: crypto.randomUUID().replace(/-/g, ''), archived: 0, created_at: t, updated_at: t,
       custom_properties: JSON.stringify(lb.customProperties ?? {}), maintainer_id: lb.maintainerId ?? c.get('user').id, deprecated: 0,
       default_on: d?.onVariation ?? null, default_off: d?.offVariation ?? null, version: 1,
+      migration_settings: migration ? JSON.stringify(migration) : null,
     };
     await c.env.DB.batch([
       c.env.DB.prepare(`INSERT INTO flags (${Object.keys(row).join(', ')}) VALUES (${Object.keys(row).map(() => '?').join(', ')})`).bind(...Object.values(row)),

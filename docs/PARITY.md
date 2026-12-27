@@ -14,7 +14,13 @@ SDKs or real tools where that can be done in CI.
 | 7 | `phase-7` | (built) **REST API for Terraform, the CLI and code references.** LaunchDarkly-shaped responses (variation `_id`s, `defaults`, `_version`, `_links`, environment settings), JSON Patch on LaunchDarkly paths, pagination and filters, projects and environments in full, segment create and patch, tags, caller identity, and the code references API that `ld-find-code-refs` uses, with a code references tab on each flag. | LaunchDarkly's Terraform provider applying and re-planning a config with no changes (CI), `ld-find-code-refs` scanning a sample repo (CI), plus API tests |
 | 8 | `phase-8` | (built) **Team features.** Custom roles with LaunchDarkly's policy language (actions and resource specifiers), teams, approvals (change requests on protected environments, reviews, apply), and single sign-on with OpenID Connect. | API tests for policies, approvals end to end, OIDC sign-in against a mock identity provider; LaunchDarkly's Terraform provider creates roles and teams |
 | 9 | `phase-9` | (built) **Webhooks, triggers and integrations.** Signed webhooks on changes (with policy filters), flag triggers (a secret URL that turns a flag on or off), Slack and Microsoft Teams notifications, and data export of SDK events to an HTTP endpoint. | Local receivers that check signatures and payloads; LaunchDarkly's Terraform provider creates webhooks, a Teams subscription, a trigger and a Segment destination |
-| 10 | `phase-10` | **Release features.** Release pipelines across environments, progressive and guarded rollouts that step up on a schedule and roll back when a metric regresses, migration flags (six-stage) with migration events, holdouts, and flag health (stale and launched flags). | Rollouts driven by the hub alarm with time shortened for tests; migration events from the Node.js SDK's migration API |
+| 10 | `phase-10` | (built) **Release features.** Release pipelines across environments, progressive and guarded rollouts that step up on a schedule and roll back when a metric regresses, migration flags (six-stage) with migration events, holdouts, and flag health (stale and launched flags). | Rollouts driven by the hub alarm with short stages; a guarded rollback from real SDK conversions; migration events from the Node.js SDK's migration API; holdout exposure counts |
+
+## Still different from LaunchDarkly
+
+- Release pipelines, guarded rollouts and holdouts follow LaunchDarkly's REST paths and field names where they are published, but these APIs are marked beta or deprecated there and the Terraform provider does not manage them, so tools written for them may need small changes.
+- Guarded rollouts decide on regressions with the experiment statistics Flagwire already has (Bayesian, 95% probability of being worse by more than the threshold); LaunchDarkly's exact method is not public.
+- Real Cloudflare: every phase has been tested under `wrangler dev` only.
 
 ## Not planned
 

@@ -18,6 +18,11 @@ import { registerSsoRoutes } from './api/sso';
 import type { AppEnv } from './api/util';
 import { registerIntegrationRoutes, registerTriggerEndpoint } from './integrations/api';
 import { kickNotifier } from './integrations/notifier';
+import { registerMigrationRoutes } from './release/migration';
+import { registerStatusRoutes } from './release/status';
+import { registerRolloutRoutes } from './release/rollouts';
+import { registerHoldoutRoutes } from './release/holdouts';
+import { registerPipelineRoutes } from './release/pipelines';
 
 export { EnvHub } from './hub';
 export { Notifier } from './integrations/notifier';
@@ -58,6 +63,11 @@ registerExperimentRoutes(app);
 registerCodeRefRoutes(app);
 registerAccessRoutes(app);
 registerIntegrationRoutes(app);
+registerMigrationRoutes(app);
+registerStatusRoutes(app);
+registerRolloutRoutes(app);
+registerHoldoutRoutes(app);
+registerPipelineRoutes(app);
 // Who is calling (LaunchDarkly's caller identity), and the API root.
 app.get('/api/v2/caller-identity', (c) => {
   const u = c.get('user');
