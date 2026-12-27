@@ -21,7 +21,10 @@
     "test:php": "php tests/contract/php/run.php",
     "test:mobile": "node --import ./tests/contract/mobile/register.mjs tests/contract/mobile/run.mjs",
     "test:bigseg": "node tests/contract/bigseg/run.mjs",
-    "test:experiments": "node tests/contract/experiments/run.mjs"
+    "test:experiments": "node tests/contract/experiments/run.mjs",
+    "test:restapi": "node tests/contract/restapi/run.mjs",
+    "test:coderefs": "node tests/contract/coderefs/run.mjs",
+    "test:terraform": "bash tests/contract/terraform/run.sh"
   },
   "dependencies": {
     "@launchdarkly/js-server-sdk-common": "^2.28.1",

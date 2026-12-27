@@ -12,6 +12,7 @@ import { registerTeamRoutes } from './api/team';
 import { registerInsightRoutes } from './api/insights';
 import { registerImportRoutes } from './api/importer';
 import { registerExperimentRoutes } from './api/experiments';
+import { registerCodeRefRoutes } from './api/coderefs';
 import type { AppEnv } from './api/util';
 
 export { EnvHub } from './hub';
@@ -39,6 +40,14 @@ registerTeamRoutes(app);
 registerInsightRoutes(app);
 registerImportRoutes(app);
 registerExperimentRoutes(app);
+registerCodeRefRoutes(app);
+// Who is calling (LaunchDarkly's caller identity), and the API root.
+app.get('/api/v2/caller-identity', (c) => {
+  const u = c.get('user');
+  return c.json({ accountId: 'flagwire', authKind: u.via === 'token' ? 'token' : 'session', tokenKind: u.via === 'token' ? 'personal' : undefined,
+    memberId: u.id, tokenName: u.via === 'token' ? u.name : undefined, serviceToken: false });
+});
+app.get('/api/v2', (c) => c.json({ _links: { self: { href: '/api/v2', type: 'application/json' } } }));
 app.all('/api/*', (c) => c.json({ code: 'not_found', message: 'No such API route' }, 404));
 
 // Anything else is the dashboard (a single-page app served from static assets).

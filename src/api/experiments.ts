@@ -18,7 +18,11 @@ function metricJson(m: any) {
     _id: m.id, key: m.key, name: m.name, description: m.description, kind: m.kind,
     eventKey: m.kind === 'custom' ? m.event_key : undefined, isNumeric: !!m.is_numeric, unit: m.unit,
     successCriteria: m.success_criteria, urls: JSON.parse(m.urls), selector: m.selector ?? undefined,
-    tags: JSON.parse(m.tags), creationDate: m.created_at, lastModified: m.updated_at,
+    tags: JSON.parse(m.tags), creationDate: m.created_at, lastModified: { date: new Date(m.updated_at).toISOString() },
+    // LaunchDarkly's MetricRep fields.
+    _versionId: String(m.updated_at), _creationDate: m.created_at, _links: { self: { href: `/api/v2/metrics/${m.project_key ?? ''}/${m.key}`, type: 'application/json' } },
+    dataSource: { key: 'launchdarkly-sdk', _name: 'SDK events' }, experimentCount: 0, isActive: true, randomizationUnits: ['user'],
+    unitAggregationType: 'average', analysisType: 'mean', eventDefault: { disabled: false, value: 0 },
   };
 }
 

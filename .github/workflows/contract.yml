@@ -70,6 +70,18 @@ jobs:
         run: npm run test:bigseg
       - name: Experiments, metrics and goals
         run: npm run test:experiments
+      - name: REST API in LaunchDarkly's shapes
+        run: npm run test:restapi
+      - uses: hashicorp/setup-terraform@v3
+        with: { terraform_wrapper: false }
+      - name: Build LaunchDarkly's Terraform provider and ld-find-code-refs
+        run: |
+          go install github.com/launchdarkly/terraform-provider-launchdarkly@v1.7.2-0.20261217160623-69b7f29c691e
+          go install github.com/launchdarkly/ld-find-code-refs/v2/cmd/ld-find-code-refs@v2.18.4
+      - name: Terraform provider (create, change, destroy)
+        run: PROVIDER_DIR="$(go env GOPATH)/bin" npm run test:terraform
+      - name: Code references with ld-find-code-refs
+        run: LD_FIND_CODE_REFS="$(go env GOPATH)/bin/ld-find-code-refs" npm run test:coderefs
       - name: Browser SDK and dashboard in Chromium
         run: |
           npm i --no-save playwright@1 esbuild
