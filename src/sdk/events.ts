@@ -16,7 +16,8 @@ export async function readEventBody(request: Request): Promise<unknown> {
   }
 }
 
-export async function acceptEvents(c: Context<{ Bindings: Env }>, _envId: string, _diagnostic: boolean): Promise<Response> {
-  await readEventBody(c.req.raw);
+export async function acceptEvents(c: Context<{ Bindings: Env }>, _envId: string, _diagnostic: boolean,
+  _source: 'server' | 'client' | 'mobile' = 'server', parsed?: unknown): Promise<Response> {
+  if (parsed === undefined) await readEventBody(c.req.raw);
   return c.body(null, 202);
 }

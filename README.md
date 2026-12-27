@@ -16,8 +16,10 @@ Self-hosted feature flags on Cloudflare Workers that work with LaunchDarkly's op
 | Server-side evaluation endpoint (`/sdk/evalx`) | Uses LaunchDarkly's own open-source evaluator; matches the SDKs on every test context |
 | Dashboard | Projects, environments and keys, flags list with toggles, targeting editor with review step, flag settings, copy targeting between environments, archive, audit log with before and after |
 | Accounts | Owner account created on first visit with a setup token, password sign-in, roles (admin, writer, reader) |
+| Browser SDKs (client-side ID) | `/sdk/evalx/{env}`, `/eval/{env}` streams, `/ping`, goals, event posts and image beacons, CORS, secure mode. Checked with the Node.js client-side SDK; CI also runs the official browser SDK in Chromium |
+| Mobile SDKs (mobile key) | `/msdk/evalx`, `/meval` and `/mping` streams, event posts. Checked at the protocol level only; not yet run with a real Android, iOS or Flutter app |
+| Segments | Rule-based and list-based segments with a dashboard page; segment changes re-evaluate open client streams |
 | Events | Accepted and dropped (insights come in a later phase) |
-| Browser and mobile SDKs | Not yet (next phase) |
 
 ## Deploy
 
@@ -57,6 +59,13 @@ ldclient.set_config(Config(sdk_key, base_uri=URL, stream_uri=URL, events_uri=URL
 // Java
 LDConfig config = new LDConfig.Builder()
   .serviceEndpoints(Components.serviceEndpoints().relayProxy(URI.create("https://flags.example.com"))).build();
+```
+
+```js
+// Browser (client-side ID from the Environments page)
+const client = createClient(clientSideId, context, {
+  baseUri: 'https://flags.example.com', streamUri: 'https://flags.example.com', eventsUri: 'https://flags.example.com',
+});
 ```
 
 ```csharp
@@ -109,6 +118,7 @@ npm run test:go
 python tests/contract/python/run.py
 (cd tests/contract/java && mvn -q compile exec:java)
 (cd tests/contract/dotnet && dotnet run)
+npm run test:client  # browser and mobile endpoints, secure mode, CORS
 ```
 
 CI runs all of them plus a browser smoke test of the dashboard and uploads its screenshots.
@@ -116,3 +126,7 @@ CI runs all of them plus a browser smoke test of the dashboard and uploads its s
 ## Licenses
 
 The project license is not chosen yet. Flagwire depends on LaunchDarkly's SDK packages, which are Apache-2.0.
+
+## Secure mode
+
+Turn it on per environment in **Environments**. Browser SDKs must then send `hash`, the HMAC-SHA256 of the context's canonical key with the SDK key, which your server computes with the SDK's `secureModeHash()`. Flagwire keeps an encrypted copy of each SDK key (sealed with a key derived from `SESSION_SECRET`) so it can check the hash. If you change `SESSION_SECRET`, rotate the SDK keys of environments that use secure mode.
