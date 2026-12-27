@@ -1,75 +1,118 @@
 # Flagwire
 
-Self-hosted feature flag server on Cloudflare Workers that works with LaunchDarkly's open-source SDKs. Teams keep the official SDKs and change only the service URLs.
+Self-hosted feature flags on Cloudflare Workers that work with LaunchDarkly's open-source SDKs. Keep the official SDKs in your apps, point their service URLs at your Worker, and manage flags in Flagwire's own dashboard.
 
-> **Status: phase 0 spike.** One environment, seed flags, no dashboard and no storage beyond the Durable Object. Not for real use yet.
->
-> "Flagwire" is a working name. This project is not affiliated with or endorsed by LaunchDarkly. "LaunchDarkly" is used only to say which SDKs it works with.
+> "Flagwire" is a working name. This project is not affiliated with or endorsed by LaunchDarkly. The name LaunchDarkly is used only to say which SDKs it works with.
 
-## What phase 0 proves
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/HarshalKudale/flagwire)
 
-| Question | Answer (local `wrangler dev`) |
+## What works today
+
+| Area | Status |
 | --- | --- |
-| Do the official server SDKs accept our `/all` stream? | Yes: Node.js SDK 9.x and Go SDK 7.x initialize and evaluate |
-| Do live changes reach SDKs through a hibernatable WebSocket from the Worker to the hub? | Yes: about 10 ms from toggle to SDK update |
-| Does LaunchDarkly's open-source evaluator (js-core) run inside a Worker? | Yes: `/sdk/evalx` matches the Node SDK's own evaluation for 300 contexts x 4 flags |
-| Do SDK event posts work? | Yes: `/bulk` and `/diagnostic` answer `202` (events are dropped in phase 0) |
-| Does a closed SDK connection get cleaned up? | Yes, at the next heartbeat (60 s). `request.signal` did not fire under `wrangler dev`; check on a real deploy |
-| How long does a stream live on the Workers Free plan (10 ms CPU)? | Not measured yet: needs a deploy |
+| Server-side SDKs (streaming `/all`, older `/flags`, polling `/sdk/latest-*`, PHP `/sdk/flags`) | Tested in CI with the official Node.js, Go, Python, Java and .NET SDKs |
+| Live updates | A dashboard change reaches connected SDKs in tens of milliseconds |
+| Targeting | On/off, prerequisites, individual targets by context kind, rules with all 15 operators, percentage rollouts, segments, off variation |
+| Server-side evaluation endpoint (`/sdk/evalx`) | Uses LaunchDarkly's own open-source evaluator; matches the SDKs on every test context |
+| Dashboard | Projects, environments and keys, flags list with toggles, targeting editor with review step, flag settings, copy targeting between environments, archive, audit log with before and after |
+| Accounts | Owner account created on first visit with a setup token, password sign-in, roles (admin, writer, reader) |
+| Events | Accepted and dropped (insights come in a later phase) |
+| Browser and mobile SDKs | Not yet (next phase) |
 
-## How it works
+## Deploy
 
-```
-SDK --SSE /all--> Worker --WebSocket (hibernation)--> EnvHub Durable Object (one per environment)
-```
+1. Click **Deploy to Cloudflare** above. Cloudflare copies this repo into your GitHub account and creates the D1 database, KV namespace and Durable Object for you.
+2. When asked, set two secrets:
+   - `SESSION_SECRET`: any long random string.
+   - `ADMIN_BOOTSTRAP_TOKEN`: a token you type once on first visit to create the owner account.
+3. Open the Worker's URL, enter the setup token, and create your account. Then create a project; it comes with Production and Test environments.
+4. Copy the SDK key shown once after creating the project (or rotate one later from **Environments**).
 
-- `src/worker.ts`: routes, SDK key check, SSE writer with heartbeat, polling, evaluation endpoint, event intake.
-- `src/hub.ts`: `EnvHub` Durable Object. Holds the payload, assigns increasing versions, broadcasts `put` and `patch`.
-- `src/evaluate.ts`: runs `@launchdarkly/js-server-sdk-common-edge` (Apache-2.0) against our payload for server-side evaluation endpoints.
-- `src/seed.ts`: four seed flags (boolean, string rollout, number by segment, JSON with a prerequisite) and one segment.
+The free Workers plan works for trying it out. For production, use Workers Paid: on the free plan a long-lived SDK stream can be cut when its CPU time adds up, and SDKs then reconnect.
 
-### Endpoints in phase 0
+## Point your SDK at it
 
-| Method | Path | Notes |
-| --- | --- | --- |
-| GET | `/all` | SSE: `put` on connect, `patch` on change, heartbeat comment every 60 s |
-| GET | `/sdk/latest-all` | Polling, with ETag |
-| GET / REPORT | `/sdk/evalx/contexts/{ctx}`, `/sdk/evalx/context` | Evaluate all flags for a context (`withReasons=true` supported) |
-| POST | `/bulk`, `/diagnostic` | Accepted with `202` |
-| GET | `/status` | Health |
-| POST | `/debug/toggle?flag=`, `/debug/reset` | Spike only, enabled by `DEBUG_ROUTES` |
-
-All SDK routes need `Authorization: <SDK key>`; phase 0 uses `SPIKE_SDK_KEY` from `wrangler.jsonc`.
-
-## Run it
-
-```sh
-npm install
-npm run dev            # http://127.0.0.1:8787
-npm run test:node      # in another terminal
-npm run test:go
-```
-
-Point an SDK at it:
+Only the URLs change. SDKs that have a Relay Proxy setting need one line, because Flagwire serves the same paths.
 
 ```ts
 // Node.js
-const client = init('sdk-spike-0000', {
-  baseUri: 'http://127.0.0.1:8787',
-  streamUri: 'http://127.0.0.1:8787',
-  eventsUri: 'http://127.0.0.1:8787',
+const client = init(process.env.SDK_KEY, {
+  baseUri: 'https://flags.example.com',
+  streamUri: 'https://flags.example.com',
+  eventsUri: 'https://flags.example.com',
 });
 ```
 
 ```go
 // Go
-config := ld.Config{ServiceEndpoints: ldcomponents.RelayProxyEndpoints("http://127.0.0.1:8787")}
+config := ld.Config{ServiceEndpoints: ldcomponents.RelayProxyEndpoints("https://flags.example.com")}
 ```
 
-## Next (phase 1)
+```python
+# Python
+ldclient.set_config(Config(sdk_key, base_uri=URL, stream_uri=URL, events_uri=URL))
+```
 
-D1 schema and migrations, real SDK keys, all server-side routes, dashboard for flags, rules and rollouts, audit log, login, and the Deploy to Cloudflare button. Contract tests for Python, Java and .NET join Node.js and Go.
+```java
+// Java
+LDConfig config = new LDConfig.Builder()
+  .serviceEndpoints(Components.serviceEndpoints().relayProxy(URI.create("https://flags.example.com"))).build();
+```
+
+```csharp
+// .NET
+var config = Configuration.Builder(sdkKey)
+  .ServiceEndpoints(Components.ServiceEndpoints().RelayProxy(new Uri("https://flags.example.com"))).Build();
+```
+
+The dashboard's **Environments** page shows these snippets with your URL filled in.
+
+## How it works
+
+```
+SDK ──SSE──▶ Worker ──WebSocket (hibernation)──▶ EnvHub Durable Object (one per environment)
+                │                                     │
+                ├── KV: key lookups, polling payload ◀┤
+                └── D1: projects, flags, users, audit ◀┘
+```
+
+- Every flag change goes through the environment's `EnvHub`, the only writer for that environment, so version numbers only go up.
+- The hub writes D1, mirrors the payload to KV (for polling), and pushes a `patch` to every open stream. Between changes it hibernates and costs nothing.
+- The Worker holds each SDK's SSE connection, so idle streams cost almost nothing either.
+
+| Path | What |
+| --- | --- |
+| `src/worker.ts` | Routes |
+| `src/sdk/` | SDK endpoints, key lookups, SSE streams, event intake |
+| `src/hub.ts` | `EnvHub` Durable Object |
+| `src/compile.ts` | Turns stored targeting into the flag and segment JSON the SDKs read, plus validation |
+| `src/evaluate.ts` | Server-side evaluation with `@launchdarkly/js-server-sdk-common-edge` |
+| `src/api/` | Dashboard API (`/api/v2`) |
+| `dashboard/` | React dashboard |
+| `migrations/` | D1 schema |
+| `tests/contract/` | The same scenario run with each official SDK |
+
+## Develop
+
+```sh
+npm install
+cp .dev.vars.example .dev.vars    # then edit the two values
+npm run dev                       # builds the dashboard, migrates local D1, serves http://127.0.0.1:8787
+```
+
+Contract tests (with `npm run dev` running and `ADMIN_BOOTSTRAP_TOKEN=local-bootstrap-token` in `.dev.vars`):
+
+```sh
+npm run test:setup   # creates a test project through the API
+npm run test:node
+npm run test:go
+python tests/contract/python/run.py
+(cd tests/contract/java && mvn -q compile exec:java)
+(cd tests/contract/dotnet && dotnet run)
+```
+
+CI runs all of them plus a browser smoke test of the dashboard and uploads its screenshots.
 
 ## Licenses
 
-The project license is not chosen yet. It depends on LaunchDarkly's SDK packages from npm and Go modules, which are Apache-2.0.
+The project license is not chosen yet. Flagwire depends on LaunchDarkly's SDK packages, which are Apache-2.0.

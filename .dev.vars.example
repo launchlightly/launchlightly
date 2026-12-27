@@ -1,0 +1,4 @@
+# Signs dashboard session cookies. Any long random string.
+SESSION_SECRET=change-me-to-a-long-random-string
+# Typed once on first visit to create the owner account.
+ADMIN_BOOTSTRAP_TOKEN=change-me-too

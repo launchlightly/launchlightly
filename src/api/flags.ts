@@ -1,0 +1,245 @@
+import type { Hono } from 'hono';
+import { newId, now } from '../crypto';
+import { defaultEnvConfig, FlagEnvConfig, FlagKind, validateVariations, ValidationError, Variation } from '../compile';
+import { hubFor } from '../sdk/stream';
+import { actorOf, allowed, apiError, AppEnv, auditStmt, body, C, envByKey, KEY_RE, projectByKey } from './util';
+
+const KINDS: FlagKind[] = ['boolean', 'string', 'number', 'json'];
+
+function flagJson(f: any) {
+  return {
+    key: f.key,
+    name: f.name,
+    description: f.description,
+    kind: f.kind,
+    variations: JSON.parse(f.variations),
+    tags: JSON.parse(f.tags),
+    temporary: !!f.temporary,
+    clientSideAvailability: JSON.parse(f.client_side),
+    archived: !!f.archived,
+    creationDate: f.created_at,
+    updatedAt: f.updated_at,
+  };
+}
+
+async function loadFlag(c: C) {
+  const p = await projectByKey(c.env, c.req.param('p')!);
+  if (!p) return { error: apiError(c, 404, 'Project not found') };
+  const f = await c.env.DB.prepare('SELECT * FROM flags WHERE project_id = ? AND key = ?').bind(p.id, c.req.param('f')).first<any>();
+  if (!f) return { error: apiError(c, 404, 'Flag not found') };
+  return { p, f };
+}
+
+async function refreshAllEnvs(c: C, projectId: string, flagKey: string) {
+  const envs = await c.env.DB.prepare('SELECT id FROM environments WHERE project_id = ?').bind(projectId).all<any>();
+  await Promise.all(envs.results.map((e) => hubFor(c.env, e.id).refreshFlag(e.id, flagKey)));
+}
+
+/** Highest variation index that an environment's targeting refers to. */
+function maxVariationUsed(cfg: FlagEnvConfig): number {
+  let m = cfg.offVariation ?? -1;
+  const serve = (s: any) => {
+    if (s?.rollout) for (const v of s.rollout.variations) m = Math.max(m, v.variation);
+    else if (typeof s?.variation === 'number') m = Math.max(m, s.variation);
+  };
+  serve(cfg.fallthrough);
+  cfg.rules.forEach(serve);
+  cfg.targets.forEach((t) => (m = Math.max(m, t.variation)));
+  return m;
+}
+
+export function registerFlagRoutes(app: Hono<AppEnv>) {
+  app.get('/api/v2/flags/:p', async (c) => {
+    const p = await projectByKey(c.env, c.req.param('p')!);
+    if (!p) return apiError(c as C, 404, 'Project not found');
+    const [flags, fes] = await c.env.DB.batch([
+      c.env.DB.prepare('SELECT * FROM flags WHERE project_id = ? ORDER BY created_at DESC').bind(p.id),
+      c.env.DB.prepare(`SELECT fe.flag_id, e.key AS env_key, fe.config, fe.version, fe.updated_at
+        FROM flag_envs fe JOIN environments e ON e.id = fe.env_id WHERE e.project_id = ?`).bind(p.id),
+    ]);
+    const byFlag = new Map<string, Record<string, unknown>>();
+    for (const r of fes.results as any[]) {
+      const cfg = JSON.parse(r.config) as FlagEnvConfig;
+      const m = byFlag.get(r.flag_id) ?? {};
+      m[r.env_key] = { on: cfg.on, version: r.version, lastModified: r.updated_at, rules: cfg.rules.length, targets: cfg.targets.reduce((n, t) => n + t.values.length, 0) };
+      byFlag.set(r.flag_id, m);
+    }
+    return c.json({ items: (flags.results as any[]).map((f) => ({ ...flagJson(f), environments: byFlag.get(f.id) ?? {} })) });
+  });
+
+  app.post('/api/v2/flags/:p', async (c) => {
+    if (!allowed(c as C, 'writer')) return apiError(c as C, 403, 'Readers cannot create flags');
+    const p = await projectByKey(c.env, c.req.param('p')!);
+    if (!p) return apiError(c as C, 404, 'Project not found');
+    const b = await body<{
+      key: string; name?: string; description?: string; kind?: FlagKind; variations?: Variation[]; tags?: string[];
+      temporary?: boolean; clientSideAvailability?: { usingEnvironmentId: boolean; usingMobileKey: boolean };
+      defaults?: { onVariation: number; offVariation: number };
+    }>(c as C);
+    if (!b || !KEY_RE.test(b.key ?? '')) return apiError(c as C, 400, 'Flag key may use letters, numbers, dots, dashes and underscores');
+    const kind = b.kind ?? 'boolean';
+    if (!KINDS.includes(kind)) return apiError(c as C, 400, 'Kind must be boolean, string, number or json');
+    const variations = kind === 'boolean' && !b.variations ? [{ value: true }, { value: false }] : (b.variations ?? []);
+    try { validateVariations(kind, variations); } catch (e) {
+      if (e instanceof ValidationError) return apiError(c as C, 400, e.message);
+      throw e;
+    }
+    const n = variations.length;
+    const d = b.defaults;
+    if (d && ([d.onVariation, d.offVariation].some((i) => !Number.isInteger(i) || i < 0 || i >= n))) return apiError(c as C, 400, 'Default variations are out of range');
+    if (await c.env.DB.prepare('SELECT 1 FROM flags WHERE project_id = ? AND key = ?').bind(p.id, b.key).first()) {
+      return apiError(c as C, 409, 'A flag with this key already exists');
+    }
+    const id = newId();
+    const t = now();
+    const clientSide = b.clientSideAvailability ?? { usingEnvironmentId: false, usingMobileKey: true };
+    const cfg = defaultEnvConfig(kind, n, d?.onVariation, d?.offVariation);
+    const envs = await c.env.DB.prepare('SELECT id FROM environments WHERE project_id = ?').bind(p.id).all<any>();
+    const row = {
+      id, project_id: p.id, key: b.key, name: b.name || b.key, description: b.description ?? '', kind,
+      variations: JSON.stringify(variations), tags: JSON.stringify(b.tags ?? []), temporary: b.temporary === false ? 0 : 1,
+      client_side: JSON.stringify(clientSide), salt: crypto.randomUUID().replace(/-/g, ''), archived: 0, created_at: t, updated_at: t,
+    };
+    await c.env.DB.batch([
+      c.env.DB.prepare(`INSERT INTO flags (id, project_id, key, name, description, kind, variations, tags, temporary, client_side, salt, archived, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(...Object.values(row)),
+      ...envs.results.map((e) => c.env.DB.prepare('INSERT INTO flag_envs (flag_id, env_id, config, version, updated_at) VALUES (?, ?, ?, 0, ?)')
+        .bind(id, e.id, JSON.stringify(cfg), t)),
+      auditStmt(c.env, actorOf(c as C), p.id, null, 'flag', b.key, 'create', '', undefined, flagJson(row)),
+    ]);
+    await refreshAllEnvs(c as C, p.id, b.key);
+    return c.json(flagJson(row), 201);
+  });
+
+  app.get('/api/v2/flags/:p/:f', async (c) => {
+    const r = await loadFlag(c as C);
+    if (r.error) return r.error;
+    const fes = await c.env.DB.prepare(`SELECT e.key AS env_key, fe.config, fe.version, fe.updated_at
+      FROM flag_envs fe JOIN environments e ON e.id = fe.env_id WHERE fe.flag_id = ? ORDER BY e.sort_order`).bind(r.f.id).all<any>();
+    const environments: Record<string, unknown> = {};
+    for (const x of fes.results) environments[x.env_key] = { ...JSON.parse(x.config), _version: x.version, lastModified: x.updated_at };
+    return c.json({ ...flagJson(r.f), environments });
+  });
+
+  // Project-level settings: name, description, tags, variations, client-side availability.
+  app.patch('/api/v2/flags/:p/:f', async (c) => {
+    if (!allowed(c as C, 'writer')) return apiError(c as C, 403, 'Readers cannot change flags');
+    const r = await loadFlag(c as C);
+    if (r.error) return r.error;
+    const { p, f } = r;
+    const b = await body<any>(c as C);
+    if (!b) return apiError(c as C, 400, 'Send JSON');
+    const next: any = { ...f };
+    if (typeof b.name === 'string') next.name = b.name || f.key;
+    if (typeof b.description === 'string') next.description = b.description;
+    if (Array.isArray(b.tags)) next.tags = JSON.stringify(b.tags.map(String));
+    if (typeof b.temporary === 'boolean') next.temporary = b.temporary ? 1 : 0;
+    if (b.clientSideAvailability) next.client_side = JSON.stringify({
+      usingEnvironmentId: !!b.clientSideAvailability.usingEnvironmentId, usingMobileKey: !!b.clientSideAvailability.usingMobileKey,
+    });
+    if (Array.isArray(b.variations)) {
+      try { validateVariations(f.kind, b.variations); } catch (e) {
+        if (e instanceof ValidationError) return apiError(c as C, 400, e.message);
+        throw e;
+      }
+      if (b.variations.length < JSON.parse(f.variations).length) {
+        const used = await c.env.DB.prepare('SELECT config FROM flag_envs WHERE flag_id = ?').bind(f.id).all<any>();
+        const max = Math.max(...used.results.map((u) => maxVariationUsed(JSON.parse(u.config))));
+        if (max >= b.variations.length) return apiError(c as C, 400, `Variation ${max + 1} is still served by an environment's targeting`);
+      }
+      next.variations = JSON.stringify(b.variations);
+    }
+    next.updated_at = now();
+    await c.env.DB.batch([
+      c.env.DB.prepare('UPDATE flags SET name = ?, description = ?, tags = ?, temporary = ?, client_side = ?, variations = ?, updated_at = ? WHERE id = ?')
+        .bind(next.name, next.description, next.tags, next.temporary, next.client_side, next.variations, next.updated_at, f.id),
+      auditStmt(c.env, actorOf(c as C), p.id, null, 'flag', f.key, 'update-settings', b.comment ?? '', flagJson(f), flagJson(next)),
+    ]);
+    if (next.variations !== f.variations || next.client_side !== f.client_side) await refreshAllEnvs(c as C, p.id, f.key);
+    return c.json(flagJson(next));
+  });
+
+  // Replace one environment's targeting. `version` must match what the editor loaded.
+  app.put('/api/v2/flags/:p/:f/environments/:e', async (c) => {
+    if (!allowed(c as C, 'writer')) return apiError(c as C, 403, 'Readers cannot change flags');
+    const r = await loadFlag(c as C);
+    if (r.error) return r.error;
+    const e = await envByKey(c.env, r.p.id, c.req.param('e')!);
+    if (!e) return apiError(c as C, 404, 'Environment not found');
+    const b = await body<{ config: FlagEnvConfig; version?: number; comment?: string }>(c as C);
+    if (!b?.config) return apiError(c as C, 400, 'Send { config, version }');
+    const cfg: FlagEnvConfig = {
+      on: b.config.on, prerequisites: b.config.prerequisites ?? [], targets: b.config.targets ?? [], rules: b.config.rules ?? [],
+      fallthrough: b.config.fallthrough, offVariation: b.config.offVariation ?? null,
+      trackEvents: !!b.config.trackEvents, trackEventsFallthrough: !!b.config.trackEventsFallthrough,
+    };
+    const res = await hubFor(c.env, e.id).updateFlagEnv(e.id, r.f.key, cfg, b.version ?? null, actorOf(c as C), b.comment ?? '');
+    if (!res.ok) return apiError(c as C, (res as any).status, (res as any).error);
+    return c.json({ ...(res as any).value.config, _version: (res as any).value.version });
+  });
+
+  app.post('/api/v2/flags/:p/:f/environments/:e/toggle', async (c) => {
+    if (!allowed(c as C, 'writer')) return apiError(c as C, 403, 'Readers cannot change flags');
+    const r = await loadFlag(c as C);
+    if (r.error) return r.error;
+    const e = await envByKey(c.env, r.p.id, c.req.param('e')!);
+    if (!e) return apiError(c as C, 404, 'Environment not found');
+    const b = await body<{ on: boolean; comment?: string }>(c as C);
+    if (typeof b?.on !== 'boolean') return apiError(c as C, 400, 'Send { on: true | false }');
+    const fe = await c.env.DB.prepare('SELECT config FROM flag_envs WHERE flag_id = ? AND env_id = ?').bind(r.f.id, e.id).first<any>();
+    const cfg = { ...JSON.parse(fe.config), on: b.on };
+    const res = await hubFor(c.env, e.id).updateFlagEnv(e.id, r.f.key, cfg, null, actorOf(c as C), b.comment ?? '', b.on ? 'turn-on' : 'turn-off');
+    if (!res.ok) return apiError(c as C, (res as any).status, (res as any).error);
+    return c.json({ on: b.on, _version: (res as any).value.version });
+  });
+
+  // Copy one environment's targeting to another (variations are shared, so indexes stay valid).
+  app.post('/api/v2/flags/:p/:f/copy', async (c) => {
+    if (!allowed(c as C, 'writer')) return apiError(c as C, 403, 'Readers cannot change flags');
+    const r = await loadFlag(c as C);
+    if (r.error) return r.error;
+    const b = await body<{ source: string; target: string; includeOn?: boolean; comment?: string }>(c as C);
+    const src = b && await envByKey(c.env, r.p.id, b.source);
+    const dst = b && await envByKey(c.env, r.p.id, b.target);
+    if (!src || !dst) return apiError(c as C, 404, 'Environment not found');
+    const [sfe, dfe] = await Promise.all([src, dst].map((e) => c.env.DB.prepare('SELECT config FROM flag_envs WHERE flag_id = ? AND env_id = ?').bind(r.f.id, e.id).first<any>()));
+    const cfg = JSON.parse(sfe.config);
+    if (!b!.includeOn) cfg.on = JSON.parse(dfe.config).on;
+    const res = await hubFor(c.env, dst.id).updateFlagEnv(dst.id, r.f.key, cfg, null, actorOf(c as C), b!.comment || `Copied from ${src.name}`, 'copy');
+    if (!res.ok) return apiError(c as C, (res as any).status, (res as any).error);
+    return c.json({ ...cfg, _version: (res as any).value.version });
+  });
+
+  app.post('/api/v2/flags/:p/:f/archive', async (c) => {
+    if (!allowed(c as C, 'writer')) return apiError(c as C, 403, 'Readers cannot archive flags');
+    const r = await loadFlag(c as C);
+    if (r.error) return r.error;
+    const b = await body<{ archived: boolean; comment?: string }>(c as C);
+    const archived = b?.archived !== false;
+    if (archived) {
+      // Refuse while another flag lists this one as a prerequisite.
+      const deps = await c.env.DB.prepare(`SELECT DISTINCT f.key FROM flag_envs fe JOIN flags f ON f.id = fe.flag_id
+        WHERE f.project_id = ? AND f.archived = 0 AND f.id != ? AND fe.config LIKE ?`).bind(r.p.id, r.f.id, `%"key":"${r.f.key}"%`).all<any>();
+      if (deps.results.length) return apiError(c as C, 400, `Flags still depend on this one: ${deps.results.map((d) => d.key).join(', ')}`);
+    }
+    await c.env.DB.batch([
+      c.env.DB.prepare('UPDATE flags SET archived = ?, updated_at = ? WHERE id = ?').bind(archived ? 1 : 0, now(), r.f.id),
+      auditStmt(c.env, actorOf(c as C), r.p.id, null, 'flag', r.f.key, archived ? 'archive' : 'restore', b?.comment ?? '', undefined, undefined),
+    ]);
+    await refreshAllEnvs(c as C, r.p.id, r.f.key);
+    return c.json({ ...flagJson(r.f), archived });
+  });
+
+  app.delete('/api/v2/flags/:p/:f', async (c) => {
+    if (!allowed(c as C, 'admin')) return apiError(c as C, 403, 'Only admins can delete flags');
+    const r = await loadFlag(c as C);
+    if (r.error) return r.error;
+    if (!r.f.archived) return apiError(c as C, 400, 'Archive the flag before deleting it');
+    await c.env.DB.batch([
+      c.env.DB.prepare('DELETE FROM flags WHERE id = ?').bind(r.f.id),
+      auditStmt(c.env, actorOf(c as C), r.p.id, null, 'flag', r.f.key, 'delete', '', flagJson(r.f), null),
+    ]);
+    await refreshAllEnvs(c as C, r.p.id, r.f.key);
+    return c.body(null, 204);
+  });
+}

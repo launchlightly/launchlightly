@@ -1,104 +1,316 @@
 import { DurableObject } from 'cloudflare:workers';
-import { Payload, seedPayload } from './seed';
+import type { Actor, Env } from './env';
+import {
+  checkPrerequisiteCycle, compileFlag, compileSegment, FlagDef, FlagEnvConfig, SegmentConfig,
+  validateEnvConfig, validateSegmentConfig, ValidationError,
+} from './compile';
+import { now } from './crypto';
 
-// One EnvHub per environment. It is the only writer for that environment, so the
-// version counter only ever goes up, and it pushes every change to the edge
-// Workers that hold SDK streams. Subscribers connect over WebSockets accepted with
-// the Hibernation API, so the object sleeps (and bills no duration) between changes.
+// One EnvHub per environment (addressed by idFromName(envId)). It is the only writer of
+// that environment's flag targeting and segments, so versions only ever rise. It keeps
+// the compiled payload in memory, mirrors it to KV for polling and edge SDKs, and pushes
+// every change to subscribed edge Workers over hibernatable WebSockets.
 
 export interface HubMessage {
   event: 'put' | 'patch' | 'delete';
   data: unknown;
 }
 
-export class EnvHub extends DurableObject {
-  private payload?: Payload;
+export interface Payload {
+  flags: Record<string, any>;
+  segments: Record<string, any>;
+}
+
+export type HubResult<T> = { ok: true; value: T } | { ok: false; status: number; error: string };
+
+interface FlagState { id: string; def: FlagDef; cfg: FlagEnvConfig; version: number; archived: boolean }
+interface SegmentState { id: string; key: string; salt: string; cfg: SegmentConfig; version: number }
+
+const fail = (status: number, error: string): HubResult<never> => ({ ok: false, status, error });
+
+export class EnvHub extends DurableObject<Env> {
+  private envId = '';
+  private projectId = '';
+  private clientSideId = '';
   private version = 0;
+  private flags = new Map<string, FlagState>();
+  private segments = new Map<string, SegmentState>();
+  private loaded = false;
+  private payloadCache: Payload | null = null;
+  private queue: Promise<unknown> = Promise.resolve();
 
-  private async load(): Promise<Payload> {
-    if (!this.payload) {
-      this.payload = (await this.ctx.storage.get<Payload>('payload')) ?? seedPayload();
-      this.version = (await this.ctx.storage.get<number>('version')) ?? 1;
+  /** Runs writes one at a time, so version numbers never collide. */
+  private serial<T>(fn: () => Promise<T>): Promise<T> {
+    const run = this.queue.then(fn, fn);
+    this.queue = run.catch(() => undefined);
+    return run;
+  }
+
+  private async load(envId: string, force = false): Promise<boolean> {
+    if (this.loaded && !force && this.envId === envId) return true;
+    const db = this.env.DB;
+    const envRow = await db.prepare('SELECT id, project_id, client_side_id, version FROM environments WHERE id = ?').bind(envId).first<any>();
+    if (!envRow) return false;
+    const [flagRows, segRows] = await db.batch([
+      db.prepare(`SELECT f.id, f.key, f.kind, f.variations, f.client_side, f.salt, f.archived, fe.config, fe.version
+                  FROM flags f JOIN flag_envs fe ON fe.flag_id = f.id WHERE fe.env_id = ?`).bind(envId),
+      db.prepare('SELECT id, key, salt, config, version FROM segments WHERE env_id = ?').bind(envId),
+    ]);
+    this.envId = envId;
+    this.projectId = envRow.project_id;
+    this.clientSideId = envRow.client_side_id;
+    this.version = envRow.version;
+    this.flags.clear();
+    this.segments.clear();
+    for (const r of flagRows.results as any[]) {
+      this.flags.set(r.key, {
+        id: r.id,
+        def: { key: r.key, kind: r.kind, variations: JSON.parse(r.variations), salt: r.salt, clientSide: JSON.parse(r.client_side) },
+        cfg: JSON.parse(r.config),
+        version: r.version,
+        archived: !!r.archived,
+      });
     }
-    return this.payload;
+    for (const r of segRows.results as any[]) {
+      this.segments.set(r.key, { id: r.id, key: r.key, salt: r.salt, cfg: JSON.parse(r.config), version: r.version });
+    }
+    this.loaded = true;
+    this.payloadCache = null;
+    await this.ctx.storage.put('envId', envId);
+    return true;
   }
 
-  private async save(): Promise<void> {
-    await this.ctx.storage.put({ payload: this.payload!, version: this.version });
+  private sdkFlag(f: FlagState) {
+    return compileFlag(f.def, f.cfg, f.version);
   }
 
-  private broadcast(msg: HubMessage): number {
+  private payload(): Payload {
+    if (!this.payloadCache) {
+      const flags: Record<string, unknown> = {};
+      for (const [k, f] of this.flags) if (!f.archived) flags[k] = this.sdkFlag(f);
+      const segments: Record<string, unknown> = {};
+      for (const [k, s] of this.segments) segments[k] = compileSegment(s.key, s.salt, s.cfg, s.version);
+      this.payloadCache = { flags, segments };
+    }
+    return this.payloadCache;
+  }
+
+  private broadcast(msg: HubMessage): void {
     const text = JSON.stringify(msg);
-    let sent = 0;
     for (const ws of this.ctx.getWebSockets()) {
-      try {
-        ws.send(text);
-        sent++;
-      } catch {
-        // Socket already closing; the runtime will call webSocketClose.
-      }
+      try { ws.send(text); } catch { /* closing */ }
     }
-    return sent;
   }
+
+  /** After any change: mirror the payload to KV and notify subscribers. */
+  private async publish(msg: HubMessage): Promise<void> {
+    this.payloadCache = null;
+    const payload = this.payload();
+    await this.env.FLAGS_KV.put(`LD-Env-${this.clientSideId}`, JSON.stringify(payload), { metadata: { version: this.version } });
+    this.broadcast(msg);
+  }
+
+  private audit(actor: Actor, kind: string, key: string, action: string, comment: string, before: unknown, after: unknown) {
+    return this.env.DB.prepare(
+      `INSERT INTO audit_log (at, actor_id, actor_name, project_id, env_id, resource_kind, resource_key, action, comment, before, after)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).bind(now(), actor.id, actor.name, this.projectId, this.envId, kind, key, action, comment ?? '',
+      before === undefined ? null : JSON.stringify(before), after === undefined ? null : JSON.stringify(after));
+  }
+
+  // ---- reads ----
+
+  async getPayload(envId: string): Promise<{ version: number; payload: Payload } | null> {
+    if (!(await this.load(envId))) return null;
+    return { version: this.version, payload: this.payload() };
+  }
+
+  async getFlagVersions(envId: string): Promise<Record<string, number>> {
+    if (!(await this.load(envId))) return {};
+    return Object.fromEntries([...this.flags].map(([k, f]) => [k, f.version]));
+  }
+
+  async stats(): Promise<{ envId: string; version: number; subscribers: number }> {
+    return { envId: this.envId, version: this.version, subscribers: this.ctx.getWebSockets().length };
+  }
+
+  // ---- writes ----
+
+  async updateFlagEnv(envId: string, flagKey: string, cfg: FlagEnvConfig, expectedVersion: number | null,
+    actor: Actor, comment: string, action = 'update'): Promise<HubResult<{ version: number; config: FlagEnvConfig }>> {
+    return this.serial(async () => {
+      if (!(await this.load(envId))) return fail(404, 'Environment not found');
+      const f = this.flags.get(flagKey);
+      if (!f) return fail(404, 'Flag not found');
+      if (expectedVersion !== null && expectedVersion !== f.version) {
+        return fail(409, 'Someone else changed this flag. Reload to see the latest version.');
+      }
+      try {
+        validateEnvConfig(cfg, f.def.variations.length);
+        for (const p of cfg.prerequisites) {
+          const pf = this.flags.get(p.key);
+          if (!pf) throw new ValidationError(`Prerequisite flag ${p.key} does not exist`);
+          if (p.variation >= pf.def.variations.length) throw new ValidationError(`Prerequisite ${p.key} has no variation ${p.variation}`);
+        }
+        checkPrerequisiteCycle(flagKey, (k) => (k === flagKey ? cfg.prerequisites : this.flags.get(k)?.cfg.prerequisites));
+        for (const r of cfg.rules) for (const c of r.clauses) {
+          if (c.op === 'segmentMatch') for (const s of c.values) if (!this.segments.has(String(s))) throw new ValidationError(`Segment ${s} does not exist`);
+        }
+      } catch (e) {
+        if (e instanceof ValidationError) return fail(400, e.message);
+        throw e;
+      }
+      const before = f.cfg;
+      const version = this.version + 1;
+      await this.env.DB.batch([
+        this.env.DB.prepare('UPDATE flag_envs SET config = ?, version = ?, updated_at = ? WHERE flag_id = ? AND env_id = ?')
+          .bind(JSON.stringify(cfg), version, now(), f.id, envId),
+        this.env.DB.prepare('UPDATE environments SET version = ? WHERE id = ?').bind(version, envId),
+        this.audit(actor, 'flag', flagKey, action, comment, before, cfg),
+      ]);
+      this.version = version;
+      f.cfg = cfg;
+      f.version = version;
+      if (!f.archived) await this.publish({ event: 'patch', data: { path: `/flags/${flagKey}`, data: this.sdkFlag(f) } });
+      return { ok: true, value: { version, config: cfg } };
+    });
+  }
+
+  /** Re-reads one flag from D1 after a project-level change (create, settings, archive, delete). */
+  async refreshFlag(envId: string, flagKey: string): Promise<HubResult<{ version: number }>> {
+    return this.serial(async () => {
+      if (!(await this.load(envId))) return fail(404, 'Environment not found');
+      const r = await this.env.DB.prepare(
+        `SELECT f.id, f.key, f.kind, f.variations, f.client_side, f.salt, f.archived, fe.config
+         FROM flags f JOIN flag_envs fe ON fe.flag_id = f.id WHERE fe.env_id = ? AND f.key = ? AND f.project_id = ?`,
+      ).bind(envId, flagKey, this.projectId).first<any>();
+      const version = this.version + 1;
+      const existing = this.flags.get(flagKey);
+      if (!r) {
+        // Deleted: send a tombstone so SDKs drop it.
+        if (!existing) return { ok: true, value: { version: this.version } };
+        await this.env.DB.prepare('UPDATE environments SET version = ? WHERE id = ?').bind(version, envId).run();
+        this.version = version;
+        this.flags.delete(flagKey);
+        await this.publish({ event: 'delete', data: { path: `/flags/${flagKey}`, version } });
+        return { ok: true, value: { version } };
+      }
+      const state: FlagState = {
+        id: r.id,
+        def: { key: r.key, kind: r.kind, variations: JSON.parse(r.variations), salt: r.salt, clientSide: JSON.parse(r.client_side) },
+        cfg: JSON.parse(r.config),
+        version,
+        archived: !!r.archived,
+      };
+      await this.env.DB.batch([
+        this.env.DB.prepare('UPDATE flag_envs SET version = ? WHERE flag_id = ? AND env_id = ?').bind(version, r.id, envId),
+        this.env.DB.prepare('UPDATE environments SET version = ? WHERE id = ?').bind(version, envId),
+      ]);
+      this.version = version;
+      this.flags.set(flagKey, state);
+      if (state.archived) {
+        await this.publish({ event: 'delete', data: { path: `/flags/${flagKey}`, version } });
+      } else {
+        await this.publish({ event: 'patch', data: { path: `/flags/${flagKey}`, data: this.sdkFlag(state) } });
+      }
+      return { ok: true, value: { version } };
+    });
+  }
+
+  async upsertSegment(envId: string, key: string, input: { name: string; description: string; config: SegmentConfig },
+    expectedVersion: number | null, actor: Actor, comment: string): Promise<HubResult<{ version: number }>> {
+    return this.serial(async () => {
+      if (!(await this.load(envId))) return fail(404, 'Environment not found');
+      try { validateSegmentConfig(input.config); } catch (e) {
+        if (e instanceof ValidationError) return fail(400, e.message);
+        throw e;
+      }
+      const existing = this.segments.get(key);
+      if (existing && expectedVersion !== null && expectedVersion !== existing.version) {
+        return fail(409, 'Someone else changed this segment. Reload to see the latest version.');
+      }
+      const version = this.version + 1;
+      const id = existing?.id ?? crypto.randomUUID();
+      const salt = existing?.salt ?? crypto.randomUUID().replace(/-/g, '');
+      await this.env.DB.batch([
+        existing
+          ? this.env.DB.prepare('UPDATE segments SET name = ?, description = ?, config = ?, version = ?, updated_at = ? WHERE id = ?')
+            .bind(input.name, input.description, JSON.stringify(input.config), version, now(), id)
+          : this.env.DB.prepare('INSERT INTO segments (id, env_id, key, name, description, config, salt, version, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+            .bind(id, envId, key, input.name, input.description, JSON.stringify(input.config), salt, version, now(), now()),
+        this.env.DB.prepare('UPDATE environments SET version = ? WHERE id = ?').bind(version, envId),
+        this.audit(actor, 'segment', key, existing ? 'update' : 'create', comment, existing?.cfg, input.config),
+      ]);
+      this.version = version;
+      const state = { id, key, salt, cfg: input.config, version };
+      this.segments.set(key, state);
+      await this.publish({ event: 'patch', data: { path: `/segments/${key}`, data: compileSegment(key, salt, input.config, version) } });
+      return { ok: true, value: { version } };
+    });
+  }
+
+  async deleteSegment(envId: string, key: string, actor: Actor, comment: string): Promise<HubResult<{ version: number }>> {
+    return this.serial(async () => {
+      if (!(await this.load(envId))) return fail(404, 'Environment not found');
+      const existing = this.segments.get(key);
+      if (!existing) return fail(404, 'Segment not found');
+      for (const [fk, f] of this.flags) {
+        if (f.cfg.rules.some((r) => r.clauses.some((c) => c.op === 'segmentMatch' && c.values.includes(key)))) {
+          return fail(400, `Flag ${fk} still uses this segment`);
+        }
+      }
+      const version = this.version + 1;
+      await this.env.DB.batch([
+        this.env.DB.prepare('DELETE FROM segments WHERE id = ?').bind(existing.id),
+        this.env.DB.prepare('UPDATE environments SET version = ? WHERE id = ?').bind(version, envId),
+        this.audit(actor, 'segment', key, 'delete', comment, existing.cfg, null),
+      ]);
+      this.version = version;
+      this.segments.delete(key);
+      await this.publish({ event: 'delete', data: { path: `/segments/${key}`, version } });
+      return { ok: true, value: { version } };
+    });
+  }
+
+  /** Full reload from D1 (after imports or bulk changes); every stream gets a fresh put. */
+  async reload(envId: string): Promise<boolean> {
+    return this.serial(async () => {
+      if (!(await this.load(envId, true))) return false;
+      await this.publish({ event: 'put', data: { path: '/', data: this.payload() } });
+      return true;
+    });
+  }
+
+  /** Environment deleted: close every stream and forget state. */
+  async shutdown(clientSideId: string): Promise<void> {
+    for (const ws of this.ctx.getWebSockets()) { try { ws.close(1000, 'environment deleted'); } catch { /* */ } }
+    await this.env.FLAGS_KV.delete(`LD-Env-${clientSideId}`);
+    this.loaded = false;
+    this.flags.clear();
+    this.segments.clear();
+    await this.ctx.storage.deleteAll();
+  }
+
+  // ---- streams ----
 
   async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url);
-    const payload = await this.load();
-
     if (url.pathname === '/subscribe') {
+      const envId = url.searchParams.get('env') ?? '';
       if (request.headers.get('Upgrade') !== 'websocket') return new Response('expected websocket', { status: 426 });
+      if (!(await this.load(envId))) return new Response('environment not found', { status: 404 });
       const pair = new WebSocketPair();
       const [client, server] = Object.values(pair);
       this.ctx.acceptWebSocket(server);
-      server.send(JSON.stringify({ event: 'put', data: { path: '/', data: payload } } satisfies HubMessage));
+      server.send(JSON.stringify({ event: 'put', data: { path: '/', data: this.payload() } } satisfies HubMessage));
       return new Response(null, { status: 101, webSocket: client });
     }
-
-    if (url.pathname === '/payload') {
-      return Response.json({ version: this.version, payload });
-    }
-
-    // Phase 0 debug routes: flip a flag, or restore the seed data.
-    if (url.pathname === '/toggle' && request.method === 'POST') {
-      const key = url.searchParams.get('flag') ?? '';
-      const current = payload.flags[key];
-      if (!current) return new Response('unknown flag', { status: 404 });
-      this.version++;
-      const updated = { ...current, on: !current.on, version: this.version };
-      payload.flags[key] = updated;
-      await this.save();
-      const subscribers = this.broadcast({ event: 'patch', data: { path: `/flags/${key}`, data: updated } });
-      return Response.json({ flag: updated, subscribers });
-    }
-
-    if (url.pathname === '/reset' && request.method === 'POST') {
-      // Versions keep rising across a reset so SDKs never drop the new data as stale.
-      const fresh = seedPayload();
-      this.version++;
-      for (const f of Object.values(fresh.flags)) f.version = this.version;
-      for (const s of Object.values(fresh.segments)) s.version = this.version;
-      this.payload = fresh;
-      await this.save();
-      const subscribers = this.broadcast({ event: 'put', data: { path: '/', data: fresh } });
-      return Response.json({ version: this.version, subscribers });
-    }
-
-    if (url.pathname === '/stats') {
-      return Response.json({ version: this.version, subscribers: this.ctx.getWebSockets().length });
-    }
-
     return new Response('not found', { status: 404 });
   }
 
-  async webSocketMessage(): Promise<void> {
-    // Subscribers never send anything; nothing to do.
-  }
+  async webSocketMessage(): Promise<void> {}
 
   async webSocketClose(ws: WebSocket, code: number): Promise<void> {
-    try {
-      ws.close(code === 1005 ? 1000 : code, 'closing');
-    } catch {
-      // already closed
-    }
+    try { ws.close(code === 1005 ? 1000 : code, 'closing'); } catch { /* already closed */ }
   }
 }

@@ -6,19 +6,48 @@
   "license": "UNLICENSED",
   "type": "module",
   "scripts": {
-    "dev": "wrangler dev --port 8787",
-    "typecheck": "tsc --noEmit",
+    "dev": "npm run build && wrangler d1 migrations apply DB --local && wrangler dev --port 8787",
+    "build": "vite build dashboard",
+    "deploy": "wrangler d1 migrations apply DB --remote && wrangler deploy",
+    "typecheck": "tsc --noEmit -p . && tsc --noEmit -p dashboard",
+    "test:setup": "node tests/contract/setup.mjs",
     "test:node": "node tests/contract/node/run.mjs",
     "test:go": "cd tests/contract/go && go run ."
   },
   "dependencies": {
     "@launchdarkly/js-server-sdk-common": "^2.28.1",
-    "@launchdarkly/js-server-sdk-common-edge": "^2.7.5"
+    "@launchdarkly/js-server-sdk-common-edge": "^2.7.5",
+    "hono": "^5.0.6"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261223.1",
     "@launchdarkly/node-server-sdk": "^9.18.1",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.4.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
     "typescript": "^7.1.2",
+    "vite": "^8.4.6",
     "wrangler": "^4.177.0"
+  },
+  "cloudflare": {
+    "bindings": {
+      "SESSION_SECRET": {
+        "description": "Signs dashboard session cookies. Paste any long random string (for example from a password generator)."
+      },
+      "ADMIN_BOOTSTRAP_TOKEN": {
+        "description": "A one-time token you type on first visit to create the owner account. Keep it somewhere safe until then."
+      },
+      "DB": {
+        "description": "D1 database for projects, flags, users and the audit log."
+      },
+      "FLAGS_KV": {
+        "description": "KV namespace for key lookups and the flag payload that polling SDKs read."
+      },
+      "ENV_HUB": {
+        "description": "Durable Object that pushes live flag changes to connected SDKs, one per environment."
+      }
+    }
   }
 }
