@@ -1,6 +1,6 @@
 import type { Hono, MiddlewareHandler } from 'hono';
 import { getCookie, setCookie, deleteCookie } from 'hono/cookie';
-import { hashPassword, hmac, newId, now, randomHex, timingSafeEqual, verifyPassword } from '../crypto';
+import { hashPassword, hmac, newId, now, randomHex, sha256, timingSafeEqual, verifyPassword } from '../crypto';
 import { apiError, AppEnv, body, SessionUser } from './util';
 
 const COOKIE = 'fw_session';
@@ -21,8 +21,21 @@ async function startSession(c: any, userId: string) {
   });
 }
 
-/** Resolves the signed-in user from the session cookie (or, from phase 3, an API token). */
+const RANK = { reader: 0, writer: 1, admin: 2 } as const;
+
+/** Resolves the caller from an API access token (Authorization header) or the session cookie. */
 export async function resolveUser(c: any): Promise<SessionUser | null> {
+  const auth = (c.req.header('Authorization') ?? '').replace(/^Bearer\s+/i, '').trim();
+  if (auth.startsWith('api-')) {
+    const row = await c.env.DB.prepare(
+      `SELECT t.id AS token_id, t.role AS token_role, u.id, u.email, u.name, u.role FROM api_tokens t JOIN users u ON u.id = t.user_id WHERE t.hash = ?`,
+    ).bind(await sha256(auth)).first();
+    if (!row) return null;
+    c.executionCtx?.waitUntil?.(c.env.DB.prepare('UPDATE api_tokens SET last_used = ? WHERE id = ?').bind(now(), row.token_id).run());
+    // A token never has more access than the person who owns it has today.
+    const role = RANK[row.token_role as keyof typeof RANK] <= RANK[row.role as keyof typeof RANK] ? row.token_role : row.role;
+    return { id: row.id, email: row.email, name: `${row.name} (API token)`, role, via: 'token' };
+  }
   const value = getCookie(c, COOKIE);
   if (!value) return null;
   const row = await c.env.DB.prepare(

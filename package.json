@@ -13,7 +13,8 @@
     "test:setup": "node tests/contract/setup.mjs",
     "test:node": "node tests/contract/node/run.mjs",
     "test:go": "cd tests/contract/go && go run .",
-    "test:client": "node tests/contract/client/run.mjs"
+    "test:client": "node tests/contract/client/run.mjs",
+    "test:platform": "node tests/contract/platform/run.mjs"
   },
   "dependencies": {
     "@launchdarkly/js-server-sdk-common": "^2.28.1",

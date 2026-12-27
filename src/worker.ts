@@ -7,6 +7,9 @@ import { registerProjectRoutes } from './api/projects';
 import { registerFlagRoutes } from './api/flags';
 import { registerAuditRoutes } from './api/audit';
 import { registerSegmentRoutes } from './api/segments';
+import { registerTeamRoutes } from './api/team';
+import { registerInsightRoutes } from './api/insights';
+import { registerImportRoutes } from './api/importer';
 import type { AppEnv } from './api/util';
 
 export { EnvHub } from './hub';
@@ -29,6 +32,9 @@ registerProjectRoutes(app);
 registerFlagRoutes(app);
 registerAuditRoutes(app);
 registerSegmentRoutes(app);
+registerTeamRoutes(app);
+registerInsightRoutes(app);
+registerImportRoutes(app);
 app.all('/api/*', (c) => c.json({ code: 'not_found', message: 'No such API route' }, 404));
 
 // Anything else is the dashboard (a single-page app served from static assets).

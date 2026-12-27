@@ -9,6 +9,7 @@ import { EnvironmentsPage } from './pages/Environments';
 import { AuditPage } from './pages/Audit';
 import { AccountPage } from './pages/Account';
 import { extraNav, extraRoutes } from './pages/registry';
+import { ImportProject } from './pages/Import';
 
 import { go, PageProps, User } from './nav';
 
@@ -86,6 +87,7 @@ function Shell({ user, onSignOut }: { user: User; onSignOut: () => void }) {
   const hash = useHash();
   const projects = useAsync(() => api<{ items: Project[] }>('/projects'), []);
   const [newProject, setNewProject] = useState(false);
+  const [importing, setImporting] = useState(false);
   const parts = hash.split('/').filter(Boolean);
   const items = projects.data?.items ?? [];
   const project = items.find((p) => p.key === parts[1]) ?? items[0];
@@ -122,9 +124,10 @@ function Shell({ user, onSignOut }: { user: User; onSignOut: () => void }) {
       <aside className="side">
         <div className="brand"><span className="brand-mark">F</span>Flagwire</div>
         <label className="field"><span>Project</span>
-          <select value={project.key} onChange={(e) => e.target.value === '__new' ? setNewProject(true) : go(`/projects/${e.target.value}/flags`)}>
+          <select value={project.key} onChange={(e) => e.target.value === '__new' ? setNewProject(true) : e.target.value === '__import' ? setImporting(true) : go(`/projects/${e.target.value}/flags`)}>
             {items.map((p) => <option key={p.key} value={p.key}>{p.name}</option>)}
             {user.role === 'admin' && <option value="__new">+ New project…</option>}
+            {user.role === 'admin' && <option value="__import">+ Import from LaunchDarkly…</option>}
           </select>
         </label>
         <label className="field"><span>Environment</span>
@@ -152,6 +155,7 @@ function Shell({ user, onSignOut }: { user: User; onSignOut: () => void }) {
         {Extra && <Extra {...props} />}
       </main>
       {newProject && <NewProject onClose={() => setNewProject(false)} onCreated={(k) => { setNewProject(false); projects.reload(); go(`/projects/${k}/flags`); }} />}
+      {importing && <ImportProject onClose={() => setImporting(false)} onDone={(k) => { setImporting(false); projects.reload(); go(`/projects/${k}/flags`); }} />}
     </div>
   );
 }
