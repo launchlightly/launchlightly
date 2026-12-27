@@ -7,6 +7,7 @@ import { decodeContext, readJsonBody } from './context';
 import { lookupClientSideId, lookupSecretKey } from './keys';
 import { hubFor, sseFromHub } from './stream';
 import { acceptEvents } from './events';
+import { runningExperiments } from '../api/experiments';
 
 // Endpoints for client-side (browser, client-side ID in the path) and mobile (mobile key)
 // SDKs. These SDKs never see flag rules: the server evaluates for their context and sends
@@ -132,6 +133,16 @@ async function ping(c: C, kind: Kind) {
   return sseFromHub(c.req.raw, c.env, envId, () => [{ event: 'ping', data: '' }]);
 }
 
+/** Page view and click goals the browser SDK should watch: those measured by running experiments. */
+async function browserGoals(env: Env, envId: string) {
+  const running = await runningExperiments(env, envId);
+  const keys = [...new Set(running.flatMap((x) => x.metrics.map((m) => m.key)))];
+  if (!keys.length) return [];
+  const rows = await env.DB.prepare(`SELECT m.key, m.kind, m.urls, m.selector FROM metrics m JOIN environments e ON e.project_id = m.project_id
+    WHERE e.id = ? AND m.kind IN ('pageview', 'click') AND m.key IN (SELECT value FROM json_each(?))`).bind(envId, JSON.stringify(keys)).all<any>();
+  return rows.results.map((m: any) => ({ key: m.key, kind: m.kind, urls: JSON.parse(m.urls), ...(m.kind === 'click' ? { selector: m.selector } : {}) }));
+}
+
 const GIF = Uint8Array.from(atob('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7'), (ch) => ch.charCodeAt(0));
 
 export function registerClientRoutes(app: Hono<{ Bindings: Env }>) {
@@ -160,7 +171,7 @@ export function registerClientRoutes(app: Hono<{ Bindings: Env }>) {
   app.get('/sdk/goals/:envId', async (c) => {
     const envId = await envFor(c, 'client');
     if (envId instanceof Response) return envId;
-    return c.json([]); // Experiments and click/page-view goals are not supported yet.
+    return c.json(await browserGoals(c.env, envId));
   });
   for (const p of ['/events/bulk/:envId', '/events/diagnostic/:envId']) {
     app.post(p, async (c) => {
