@@ -1,0 +1,35 @@
+name: Contract tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  sdks:
+    runs-on: ubuntu-latest
+    env:
+      WRANGLER_SEND_METRICS: "false"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-go@v5
+        with:
+          go-version: stable
+          cache-dependency-path: tests/contract/go/go.sum
+      - run: npm ci
+      - run: npm run typecheck
+      - name: Start Flagwire locally
+        run: |
+          npx wrangler dev --port 8787 --ip 127.0.0.1 > wrangler.log 2>&1 &
+          for i in $(seq 1 60); do curl -sf http://127.0.0.1:8787/status && exit 0; sleep 2; done
+          cat wrangler.log; exit 1
+      - name: Node.js server SDK
+        run: npm run test:node
+      - name: Go server SDK
+        run: npm run test:go
+      - if: failure()
+        run: cat wrangler.log
