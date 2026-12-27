@@ -3,6 +3,7 @@
 // Run `npm run test:setup` first. Runs in CI (needs a Playwright Chromium).
 import { readFileSync } from 'node:fs';
 import { build } from 'esbuild';
+import { createServer } from 'node:http';
 import { chromium } from 'playwright';
 
 const S = JSON.parse(readFileSync(new URL('../contract/.state.json', import.meta.url), 'utf8'));
@@ -29,11 +30,14 @@ const diag = [];
 page.on('console', (m) => diag.push(`console ${m.type()}: ${m.text()}`));
 page.on('requestfailed', (rq) => diag.push(`failed ${rq.method()} ${rq.url()}: ${rq.failure()?.errorText}`));
 page.on('response', (rs) => { if (rs.status() >= 400) diag.push(`${rs.status()} ${rs.request().method()} ${rs.url()}`); });
-// A page on another origin (different host and port) so the SDK's requests are cross-origin.
-await page.route('http://localhost:9999/**', (route) => route.fulfill({
-  contentType: 'text/html', body: `<!doctype html><html><body><script>${sdkJs}</script></body></html>`,
-}));
-await page.goto('http://localhost:9999/');
+// A real page server on another port: same machine (so Chrome's local-network rules allow it)
+// but a different origin, so every SDK request is a cross-origin request and CORS is exercised.
+const pageServer = createServer((req, res) => {
+  res.writeHead(200, { 'Content-Type': 'text/html' });
+  res.end(`<!doctype html><html><body><script>${sdkJs}</script></body></html>`);
+});
+await new Promise((resolve) => pageServer.listen(9999, '127.0.0.1', resolve));
+await page.goto('http://127.0.0.1:9999/');
 
 try {
   const init = await page.evaluate(async ({ id, base }) => {
@@ -58,6 +62,7 @@ try {
   check('browser SDK', false, `${e.message} | ${diag.slice(0, 6).join(' | ')}`);
 } finally {
   await browser.close();
+  pageServer.close();
 }
 console.log(failures ? `\nBrowser SDK: ${failures} failure(s)` : '\nBrowser SDK: all passed');
 process.exit(failures ? 1 : 0);
