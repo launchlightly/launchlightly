@@ -11,6 +11,7 @@ import { registerSegmentRoutes } from './api/segments';
 import { registerTeamRoutes } from './api/team';
 import { registerInsightRoutes } from './api/insights';
 import { registerImportRoutes } from './api/importer';
+import { registerExperimentRoutes } from './api/experiments';
 import type { AppEnv } from './api/util';
 
 export { EnvHub } from './hub';
@@ -37,6 +38,7 @@ registerSegmentRoutes(app);
 registerTeamRoutes(app);
 registerInsightRoutes(app);
 registerImportRoutes(app);
+registerExperimentRoutes(app);
 app.all('/api/*', (c) => c.json({ code: 'not_found', message: 'No such API route' }, 404));
 
 // Anything else is the dashboard (a single-page app served from static assets).

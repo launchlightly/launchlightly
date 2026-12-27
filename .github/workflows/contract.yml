@@ -68,12 +68,14 @@ jobs:
         run: npm install --prefix tests/contract/mobile --no-audit --no-fund && npm run test:mobile
       - name: Big segments
         run: npm run test:bigseg
+      - name: Experiments, metrics and goals
+        run: npm run test:experiments
       - name: Browser SDK and dashboard in Chromium
         run: |
           npm i --no-save playwright@1 esbuild
           npx playwright install --with-deps chromium
           node tests/ui/browser-sdk.mjs
-          node tests/ui/smoke.mjs Segments Insights "Team and API"
+          node tests/ui/smoke.mjs Segments Insights Experiments "Team and API"
       - if: always()
         uses: actions/upload-artifact@v4
         with:

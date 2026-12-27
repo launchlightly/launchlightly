@@ -20,7 +20,8 @@
     "test:ruby": "ruby tests/contract/ruby/run.rb",
     "test:php": "php tests/contract/php/run.php",
     "test:mobile": "node --import ./tests/contract/mobile/register.mjs tests/contract/mobile/run.mjs",
-    "test:bigseg": "node tests/contract/bigseg/run.mjs"
+    "test:bigseg": "node tests/contract/bigseg/run.mjs",
+    "test:experiments": "node tests/contract/experiments/run.mjs"
   },
   "dependencies": {
     "@launchdarkly/js-server-sdk-common": "^2.28.1",

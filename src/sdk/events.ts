@@ -1,6 +1,7 @@
 import type { Context } from 'hono';
 import type { Env } from '../env';
 import { hubFor } from './stream';
+import { runningExperiments } from '../api/experiments';
 
 // Analytics and diagnostic events from SDKs. The SDK always gets 202 straight away; the
 // work happens after the response. EVENTS_MODE: off (drop), summary (evaluation and custom
@@ -88,7 +89,7 @@ export async function processEvents(env: Env, envId: string, source: Source, dia
           counts.set(k, (counts.get(k) ?? 0) + (Number(ctr.count) || 0));
         }
       }
-    } else if (e?.kind === 'custom' && e.key) {
+    } else if ((e?.kind === 'custom' || e?.kind === 'pageview' || e?.kind === 'click') && e.key) {
       const hour = Math.floor((e.creationDate ?? now) / 3600_000);
       const k = `${e.key}\u0000${hour}`;
       const cur = custom.get(k) ?? { count: 0, sum: 0 };
@@ -99,6 +100,8 @@ export async function processEvents(env: Env, envId: string, source: Source, dia
       for (const p of contextParts(e.context)) if (seen.size < MAX_CONTEXTS_PER_POST) seen.set(`${p.kind}\u0000${p.key}`, p);
     }
   }
+
+  stmts.push(...(await experimentStatements(env, envId, events, now)));
 
   for (const [k, n] of counts) {
     const [flagKey, variation, hour] = k.split('\u0000');
@@ -120,4 +123,78 @@ export async function processEvents(env: Env, envId: string, source: Source, dia
   if (mode === 'full' && events.length && (await liveWatched(env, envId))) {
     await hubFor(env, envId).pushLive(events.slice(0, 100).map((e: any) => ({ ...e, _source: source })));
   }
+}
+
+/** The key of the part of a context with the given kind, from `context` or `contextKeys`. */
+function keyOfKind(e: any, kind: string): string | null {
+  if (e?.contextKeys && typeof e.contextKeys === 'object') {
+    const k = e.contextKeys[kind];
+    return k === undefined || k === null ? null : String(k);
+  }
+  if (typeof e?.userKey === 'string' && kind === 'user') return e.userKey;
+  const part = contextParts(e?.context).find((p) => p.kind === kind);
+  return part ? part.key : null;
+}
+
+const CHUNK = 1000;
+
+/**
+ * Exposures from feature events the SDK marked `inExperiment`, and conversions from
+ * custom, page view and click events whose key a running experiment measures. A
+ * conversion only counts for a context already exposed in the same iteration. Rows are
+ * grouped and written as JSON arrays, one statement per 1,000 contexts.
+ */
+async function experimentStatements(env: Env, envId: string, events: any[], now: number): Promise<D1PreparedStatement[]> {
+  if (!events.some((e) => e?.kind === 'feature' || e?.kind === 'custom' || e?.kind === 'pageview' || e?.kind === 'click')) return [];
+  const running = await runningExperiments(env, envId);
+  if (!running.length) return [];
+  const db = env.DB;
+  const exposures = new Map<string, Map<string, [number, number]>>(); // experiment id -> context key -> [variation, at]
+  const conversions = new Map<string, Map<string, [number, number]>>(); // experiment id + metric -> context key -> [count, sum]
+  for (const e of events) {
+    if (e?.kind === 'feature' && e.reason?.inExperiment) {
+      const x = running.find((r) => r.flagKey === e.key);
+      const key = x && keyOfKind(e, x.contextKind);
+      if (!x || !key || !Number.isInteger(e.variation)) continue;
+      const m = exposures.get(x.id) ?? new Map();
+      if (!m.has(key)) m.set(key, [e.variation, e.creationDate ?? now]);
+      exposures.set(x.id, m);
+    } else if ((e?.kind === 'custom' || e?.kind === 'pageview' || e?.kind === 'click') && e.key) {
+      for (const x of running) {
+        for (const metric of x.metrics) {
+          if (metric.eventKey !== e.key) continue;
+          const key = keyOfKind(e, x.contextKind);
+          if (!key) continue;
+          const id = `${x.id}\u0000${metric.key}`;
+          const m = conversions.get(id) ?? new Map();
+          const cur = m.get(key) ?? [0, 0];
+          const value = Number(e.metricValue);
+          m.set(key, [cur[0] + 1, cur[1] + (Number.isFinite(value) ? value : 0)]);
+          conversions.set(id, m);
+        }
+      }
+    }
+  }
+  const out: D1PreparedStatement[] = [];
+  const chunks = <T>(a: T[]) => { const r: T[][] = []; for (let i = 0; i < a.length; i += CHUNK) r.push(a.slice(i, i + CHUNK)); return r; };
+  for (const [id, m] of exposures) {
+    const x = running.find((r) => r.id === id)!;
+    for (const c of chunks([...m].map(([k, [v, at]]) => [k, v, at]))) {
+      out.push(db.prepare(`INSERT INTO exp_exposures (experiment_id, iteration, context_key, variation, first_at)
+        SELECT ?, ?, json_extract(value, '$[0]'), json_extract(value, '$[1]'), json_extract(value, '$[2]') FROM json_each(?) WHERE true
+        ON CONFLICT (experiment_id, iteration, context_key) DO NOTHING`).bind(x.id, x.iteration, JSON.stringify(c)));
+    }
+  }
+  for (const [id, m] of conversions) {
+    const [xid, metricKey] = id.split('\u0000');
+    const x = running.find((r) => r.id === xid)!;
+    for (const c of chunks([...m].map(([k, [n, sum]]) => [k, n, sum]))) {
+      out.push(db.prepare(`INSERT INTO exp_conversions (experiment_id, iteration, metric_key, context_key, count, sum, first_at)
+        SELECT x.experiment_id, x.iteration, ?, x.context_key, json_extract(j.value, '$[1]'), json_extract(j.value, '$[2]'), ?
+        FROM json_each(?) j JOIN exp_exposures x ON x.experiment_id = ? AND x.iteration = ? AND x.context_key = json_extract(j.value, '$[0]') WHERE true
+        ON CONFLICT (experiment_id, iteration, metric_key, context_key) DO UPDATE SET count = count + excluded.count, sum = sum + excluded.sum`)
+        .bind(metricKey, now, JSON.stringify(c), x.id, x.iteration));
+    }
+  }
+  return out;
 }
