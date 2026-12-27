@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { CodeRefs } from './CodeRefs';
+import { FlagTriggers } from './Integrations';
 import { ago, api, Clause, EnvConfig, Flag, FlagSummary, fmtValue, newRuleId, OPERATORS, Rule, Serve, Variation } from '../api';
 import { canWrite, go, PageProps } from '../nav';
 import { ListInput, Modal, Switch, useAsync, useToast, VarBadge } from '../ui';
@@ -343,7 +344,7 @@ export function FlagPage({ project, envKey, setEnvKey, user, params }: PageProps
   const flag = useAsync(() => api<Flag>(`/flags/${project.key}/${flagKey}`), [project.key, flagKey]);
   const all = useAsync(() => api<{ items: FlagSummary[] }>(`/flags/${project.key}`), [project.key]);
   const segs = useAsync(() => api<{ items: { key: string }[] }>(`/segments/${project.key}/${envKey}`).catch(() => ({ items: [] })), [project.key, envKey]);
-  const [tab, setTab] = useState<'targeting' | 'insights' | 'code' | 'settings' | 'history'>('targeting');
+  const [tab, setTab] = useState<'targeting' | 'insights' | 'triggers' | 'code' | 'settings' | 'history'>('targeting');
   const readOnly = !canWrite(user);
   const segments = useMemo(() => segs.data?.items.map((s) => s.key) ?? [], [segs.data]);
 
@@ -361,7 +362,7 @@ export function FlagPage({ project, envKey, setEnvKey, user, params }: PageProps
         </div>
       </div>
       <div className="tabs" role="tablist">
-        {(['targeting', 'insights', 'code', 'settings', 'history'] as const).map((t) => <button key={t} role="tab" aria-selected={tab === t} className={tab === t ? 'active' : ''} onClick={() => setTab(t)}>{t === 'code' ? 'Code references' : t[0].toUpperCase() + t.slice(1)}</button>)}
+        {(['targeting', 'insights', 'triggers', 'code', 'settings', 'history'] as const).map((t) => <button key={t} role="tab" aria-selected={tab === t} className={tab === t ? 'active' : ''} onClick={() => setTab(t)}>{t === 'code' ? 'Code references' : t[0].toUpperCase() + t.slice(1)}</button>)}
       </div>
       {tab === 'targeting' && (
         <>
@@ -381,6 +382,7 @@ export function FlagPage({ project, envKey, setEnvKey, user, params }: PageProps
       {tab === 'insights' && <FlagInsights project={project.key} envKey={envKey} flagKey={f.key} variations={f.variations} />}
       {tab === 'settings' && <Settings flag={f} project={project.key} readOnly={readOnly} isAdmin={user.role === 'admin'} onSaved={flag.reload}
         envNames={project.environments.map((e) => e.key)} />}
+      {tab === 'triggers' && <FlagTriggers project={project.key} flagKey={f.key} envKey={envKey} envName={project.environments.find((e) => e.key === envKey)?.name ?? envKey} canEdit={!readOnly} />}
       {tab === 'code' && <CodeRefs project={project.key} flagKey={f.key} />}
       {tab === 'history' && <AuditList project={project.key} filter={{ kind: 'flag', key: f.key }} />}
     </div>

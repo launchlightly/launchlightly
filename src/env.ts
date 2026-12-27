@@ -1,9 +1,11 @@
 import type { EnvHub } from './hub';
+import type { Notifier } from './integrations/notifier';
 
 export interface Env {
   DB: D1Database;
   FLAGS_KV: KVNamespace;
   ENV_HUB: DurableObjectNamespace<EnvHub>;
+  NOTIFIER: DurableObjectNamespace<Notifier>;
   ASSETS: Fetcher;
   SESSION_SECRET: string;
   ADMIN_BOOTSTRAP_TOKEN: string;

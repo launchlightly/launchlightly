@@ -74,6 +74,8 @@ jobs:
         run: npm run test:restapi
       - name: Custom roles, teams, approvals and single sign-on
         run: npm run test:access
+      - name: Webhooks, notifications, flag triggers and data export
+        run: npm run test:integrations
       - uses: hashicorp/setup-terraform@v3
         with: { terraform_wrapper: false }
       - name: Build LaunchDarkly's Terraform provider and ld-find-code-refs
@@ -89,7 +91,7 @@ jobs:
           npm i --no-save playwright@1 esbuild
           npx playwright install --with-deps chromium
           node tests/ui/browser-sdk.mjs
-          node tests/ui/smoke.mjs Segments Insights Experiments Approvals "Team and API" "Roles and teams"
+          node tests/ui/smoke.mjs Segments Insights Experiments Approvals "Team and API" "Roles and teams" Integrations
       - if: always()
         uses: actions/upload-artifact@v4
         with:

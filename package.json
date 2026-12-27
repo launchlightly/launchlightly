@@ -25,6 +25,7 @@
     "test:restapi": "node tests/contract/restapi/run.mjs",
     "test:coderefs": "node tests/contract/coderefs/run.mjs",
     "test:access": "node tests/contract/access/run.mjs",
+    "test:integrations": "node tests/contract/integrations/run.mjs",
     "test:terraform": "bash tests/contract/terraform/run.sh"
   },
   "dependencies": {

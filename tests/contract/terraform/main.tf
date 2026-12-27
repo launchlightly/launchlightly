@@ -185,4 +185,57 @@ resource "launchdarkly_team" "release" {
   custom_role_keys = [launchdarkly_custom_role.toggler.key]
 }
 
+resource "launchdarkly_webhook" "audit" {
+  url    = "http://127.0.0.1:9/${var.project_key}"
+  name   = var.changed ? "Prod flag changes (v2)" : "Prod flag changes"
+  tags   = ["terraform"]
+  on     = false
+  secret = "tf-webhook-secret"
+  statements = [{
+    actions   = ["*"]
+    effect    = "allow"
+    resources = ["proj/${launchdarkly_project.shop.key}:env/production:flag/*"]
+  }]
+}
+
+resource "launchdarkly_audit_log_subscription" "teams" {
+  integration_key = "msteams"
+  name            = var.changed ? "${var.project_key} Teams (v2)" : "${var.project_key} Teams"
+  on              = false
+  config          = { url = "https://example.webhook.office.com/${var.project_key}" }
+  tags            = ["terraform"]
+  statements = [{
+    actions   = ["*"]
+    effect    = "allow"
+    resources = ["proj/${launchdarkly_project.shop.key}:env/*:flag/*"]
+  }]
+}
+
+resource "launchdarkly_flag_trigger" "kill" {
+  project_key     = launchdarkly_project.shop.key
+  env_key         = "production"
+  flag_key        = launchdarkly_feature_flag.checkout.key
+  integration_key = "generic-trigger"
+  instructions    = { kind = "turnFlagOff" }
+  enabled         = var.changed
+}
+
+resource "launchdarkly_destination" "segment" {
+  project_key = launchdarkly_project.shop.key
+  env_key     = "production"
+  name        = var.changed ? "Segment (v2)" : "Segment"
+  kind        = "segment"
+  on          = false
+  tags        = ["terraform"]
+  config = {
+    write_key            = "tf-segment-write-key"
+    user_id_context_kind = "user"
+  }
+}
+
+output "trigger_url" {
+  value     = launchdarkly_flag_trigger.kill.trigger_url
+  sensitive = true
+}
+
 output "flag_id" { value = launchdarkly_feature_flag.checkout.id }

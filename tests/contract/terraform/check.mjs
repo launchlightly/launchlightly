@@ -9,6 +9,9 @@ if (mode === '--gone') {
   check('destroy removed the project', project.status === 404);
   const member = (await call('/members')).data.items.find((m) => m.email === `${P}@flagwire.test`);
   check('destroy removed the team member', !member);
+  const hooks = (await call('/webhooks')).data.items.filter((w) => w.url.endsWith(`/${P}`));
+  const teams = (await call('/integrations/msteams')).data.items.filter((x) => x.name.startsWith(P));
+  check('destroy removed the webhook and Teams subscription', hooks.length === 0 && teams.length === 0);
   check('destroy removed the role and team', (await call(`/roles/${P}-toggler`)).status === 404 && (await call(`/teams/${P}-release`)).status === 404);
   done();
 } else if (mode === '--changed') {
@@ -20,6 +23,12 @@ if (mode === '--gone') {
   check('targeting changes applied', prod.targets[0].values.length === 3 && prod.rules[1].rollout.variations[0].weight === 100000);
   check('segment change applied', (await call(`/segments/${P}/production/beta-testers`)).data.included.includes('user-9'));
   check('team change applied', (await call(`/teams/${P}-release`)).data.name === 'Release team (v2)');
+  const hook = (await call('/webhooks')).data.items.find((w) => w.url.endsWith(`/${P}`));
+  check('webhook change applied', hook?.name === 'Prod flag changes (v2)');
+  const trig = (await call(`/flags/${P}/new-checkout/triggers/production`)).data.items[0];
+  check('trigger enabled by the change', trig?.enabled === true);
+  const dest = (await call(`/destinations/${P}/production`)).data.items[0];
+  check('destination change applied', dest?.name === 'Segment (v2)' && dest.config.writeKey.startsWith('****'));
   done();
 } else {
   check('project has the three environments', project.data.environments.items.map((e) => e.key).sort().join() === 'production,qa,staging');
@@ -33,6 +42,14 @@ if (mode === '--gone') {
   check('team with member and role', team.members?.totalCount === 1 && team.roles?.items[0]?.key === `${P}-toggler`, JSON.stringify(team));
   const role = (await call(`/roles/${P}-toggler`)).data;
   check('custom role policy stored', role.policy?.[0]?.actions?.[0] === 'updateOn');
+  const hook = (await call('/webhooks')).data.items.find((w) => w.url.endsWith(`/${P}`));
+  check('webhook with secret and statements', hook?.secret === 'tf-webhook-secret' && hook.statements?.[0]?.resources?.[0] === `proj/${P}:env/production:flag/*` && hook.tags[0] === 'terraform', JSON.stringify(hook));
+  const sub = (await call('/integrations/msteams')).data.items.find((x) => x.name === `${P} Teams`);
+  check('Teams audit log subscription', sub?.config?.url?.endsWith(`/${P}`) && sub.on === false, JSON.stringify(sub));
+  const trig = (await call(`/flags/${P}/new-checkout/triggers/production`)).data.items[0];
+  check('flag trigger created off', trig?.enabled === false && trig.instructions[0].kind === 'turnFlagOff', JSON.stringify(trig));
+  const dest = (await call(`/destinations/${P}/production`)).data.items[0];
+  check('Segment destination', dest?.kind === 'segment' && dest.config.userIDContextKind === 'user' && dest.on === false, JSON.stringify(dest));
   const prod = project.data.environments.items.find((e) => e.key === 'production');
   const client = init(prod.apiKey, { baseUri: S.base, streamUri: S.base, eventsUri: S.base, logger: quiet, sendEvents: false });
   await client.waitForInitialization({ timeout: 10 });

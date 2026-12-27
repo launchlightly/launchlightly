@@ -5,6 +5,7 @@ import {
   validateEnvConfig, validateSegmentConfig, ValidationError,
 } from './compile';
 import { now } from './crypto';
+import { kickNotifier } from './integrations/notifier';
 import { applyEnvInstructions, Instruction } from './semantic';
 
 // One EnvHub per environment (addressed by idFromName(envId)). It is the only writer of
@@ -121,6 +122,8 @@ export class EnvHub extends DurableObject<Env> {
     const payload = this.payload();
     await this.env.FLAGS_KV.put(`LD-Env-${this.clientSideId}`, JSON.stringify(payload), { metadata: { version: this.version } });
     this.broadcast(msg);
+    // Scheduled changes and flag triggers write here without an API request: let webhooks know.
+    kickNotifier(this.env, (p) => this.ctx.waitUntil(p));
   }
 
   private audit(actor: Actor, kind: string, key: string, action: string, comment: string, before: unknown, after: unknown) {

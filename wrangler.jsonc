@@ -12,7 +12,7 @@
     "run_worker_first": [
       "/api/*", "/status", "/all", "/flags", "/bulk", "/diagnostic", "/sdk/*",
       "/meval", "/meval/*", "/mping", "/msdk/*", "/mobile", "/mobile/*",
-      "/eval/*", "/ping/*", "/events/*", "/a/*"
+      "/eval/*", "/ping/*", "/events/*", "/a/*", "/webhook/*"
     ]
   },
   "d1_databases": [
@@ -20,9 +20,9 @@
   ],
   "kv_namespaces": [{ "binding": "FLAGS_KV" }],
   "durable_objects": {
-    "bindings": [{ "name": "ENV_HUB", "class_name": "EnvHub" }]
+    "bindings": [{ "name": "ENV_HUB", "class_name": "EnvHub" }, { "name": "NOTIFIER", "class_name": "Notifier" }]
   },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["EnvHub"] }],
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["EnvHub"] }, { "tag": "v2", "new_sqlite_classes": ["Notifier"] }],
   "vars": {
     "EVENTS_MODE": "summary",
     // Most keys one big segment may hold. Members ship inside the flag payload, so keep this
