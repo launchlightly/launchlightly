@@ -2,3 +2,10 @@
 SESSION_SECRET=change-me-to-a-long-random-string
 # Typed once on first visit to create the owner account.
 ADMIN_BOOTSTRAP_TOKEN=change-me-too
+# Optional single sign-on with OpenID Connect (see the README).
+# OIDC_ISSUER=https://your-idp.example.com
+# OIDC_CLIENT_ID=
+# OIDC_CLIENT_SECRET=
+# OIDC_ALLOWED_DOMAINS=example.com
+# OIDC_DEFAULT_ROLE=reader
+# SSO_ONLY=false

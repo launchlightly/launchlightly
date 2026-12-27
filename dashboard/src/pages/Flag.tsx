@@ -134,7 +134,16 @@ function Targeting({ flag, envKey, project, readOnly, allFlags, segments, onSave
       toast('Saved. Connected SDKs have the change.');
       setReview(false); setComment('');
       onSaved();
-    } catch (x: any) { toast(x.message, true); } finally { setBusy(false); }
+    } catch (x: any) {
+      if (x.code === 'approval_required') {
+        // This environment needs an approved change request: file one with the same change.
+        try {
+          await api(`/projects/${project}/flags/${flag.key}/environments/${envKey}/approval-requests`, { body: { description: comment || 'Change from the dashboard', config: cfg } });
+          toast('This environment needs approval. Your change is waiting on the Approvals page.');
+          setReview(false); setComment('');
+        } catch (y: any) { toast(y.message, true); }
+      } else toast(x.message, true);
+    } finally { setBusy(false); }
   };
 
   const targetsFor = (i: number, kind: string) => cfg.targets.find((t) => t.variation === i && t.contextKind === kind)?.values ?? [];

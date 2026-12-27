@@ -10,8 +10,16 @@ const RANK: Record<Role, number> = { reader: 0, writer: 1, admin: 2 };
 export function registerTeamRoutes(app: Hono<AppEnv>) {
   // ---- members ----
   app.get('/api/v2/members', async (c) => {
-    const rows = await c.env.DB.prepare('SELECT * FROM users ORDER BY created_at').all<any>();
-    return c.json(page(c, rows.results.map(ldMember), '/api/v2/members'));
+    // LaunchDarkly's filter=team:{key} (Terraform reads team members this way), plus query and role.
+    const filters = Object.fromEntries((c.req.query('filter') ?? '').split(',').filter(Boolean).map((x) => { const i = x.indexOf(':'); return [x.slice(0, i), x.slice(i + 1)]; }));
+    let rows = (await c.env.DB.prepare('SELECT * FROM users ORDER BY created_at').all<any>()).results;
+    if (filters.team) {
+      const ids = new Set((await c.env.DB.prepare('SELECT tm.user_id FROM team_members tm JOIN teams t ON t.id = tm.team_id WHERE t.key = ?').bind(filters.team).all<any>()).results.map((x) => x.user_id));
+      rows = rows.filter((u) => ids.has(u.id));
+    }
+    if (filters.role) rows = rows.filter((u) => filters.role.split('|').includes(u.role));
+    if (filters.query) rows = rows.filter((u) => u.email.includes(filters.query) || (u.name ?? '').toLowerCase().includes(filters.query.toLowerCase()));
+    return c.json(page(c, rows.map(ldMember), '/api/v2/members'));
   });
 
   app.get('/api/v2/members/:id', async (c) => {
@@ -29,15 +37,20 @@ export function registerTeamRoutes(app: Hono<AppEnv>) {
       const items: any[] = [];
       for (const m of raw) {
         const role = m.role === 'owner' ? 'admin' : (m.role ?? 'reader');
-        if (!m.email?.includes('@') || !ROLES.includes(role)) return apiError(c as C, 400, `Check the email and role of ${m.email}`);
+        if (!m.email?.includes('@') || ![...ROLES, 'no_access'].includes(role)) return apiError(c as C, 400, `Check the email and role of ${m.email}`);
         const email = m.email.toLowerCase().trim();
         if (await c.env.DB.prepare('SELECT 1 FROM users WHERE email = ?').bind(email).first()) return apiError(c as C, 409, `${email} is already a member`);
         const password = randomHex(10);
         const id = newId();
         const name = [m.firstName, m.lastName].filter(Boolean).join(' ') || email;
+        const roles = Array.isArray(m.customRoles) ? m.customRoles.map(String) : [];
+        if (roles.length) {
+          const known = await c.env.DB.prepare('SELECT COUNT(*) AS n FROM custom_roles WHERE key IN (SELECT value FROM json_each(?))').bind(JSON.stringify(roles)).first<any>();
+          if (known.n !== new Set(roles).size) return apiError(c as C, 400, 'A custom role does not exist');
+        }
         await c.env.DB.batch([
-          c.env.DB.prepare('INSERT INTO users (id, email, name, password_hash, role, created_at, first_name, last_name) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
-            .bind(id, email, name, await hashPassword(password), role, now(), m.firstName ?? null, m.lastName ?? null),
+          c.env.DB.prepare('INSERT INTO users (id, email, name, password_hash, role, created_at, first_name, last_name, custom_roles) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+            .bind(id, email, name, await hashPassword(password), role === 'no_access' ? 'reader' : role, now(), m.firstName ?? null, m.lastName ?? null, JSON.stringify(roles)),
           auditStmt(c.env, actorOf(c as C), null, null, 'member', email, 'add', '', undefined, { email, role }),
         ]);
         const u = await c.env.DB.prepare('SELECT * FROM users WHERE id = ?').bind(id).first<any>();
@@ -70,7 +83,17 @@ export function registerTeamRoutes(app: Hono<AppEnv>) {
     let b: any;
     try { b = ops ? applyJsonPatch(ldMember(u), ops) : raw; } catch (e: any) { return apiError(c as C, 400, e.message); }
     if (b?.role === 'owner') b.role = 'admin';
+    if (b?.role === 'no_access') b.role = 'reader';
     if (!b || !ROLES.includes(b.role)) return apiError(c as C, 400, 'Role must be admin, writer or reader');
+    if (Array.isArray(b.customRoles) && JSON.stringify(b.customRoles) !== u.custom_roles) {
+      const roles = [...new Set(b.customRoles.map(String))];
+      const known = await c.env.DB.prepare('SELECT COUNT(*) AS n FROM custom_roles WHERE key IN (SELECT value FROM json_each(?))').bind(JSON.stringify(roles)).first<any>();
+      if (known.n !== roles.length) return apiError(c as C, 400, 'A custom role does not exist');
+      await c.env.DB.batch([
+        c.env.DB.prepare('UPDATE users SET custom_roles = ? WHERE id = ?').bind(JSON.stringify(roles), u.id),
+        auditStmt(c.env, actorOf(c as C), null, null, 'member', u.email, 'change-custom-roles', '', JSON.parse(u.custom_roles), roles),
+      ]);
+    }
     if (ops && (b.firstName !== (u.first_name ?? u.name ?? '') || b.lastName !== (u.last_name ?? ''))) {
       await c.env.DB.prepare('UPDATE users SET first_name = ?, last_name = ?, name = ? WHERE id = ?')
         .bind(b.firstName ?? null, b.lastName ?? null, [b.firstName, b.lastName].filter(Boolean).join(' ') || u.email, u.id).run();

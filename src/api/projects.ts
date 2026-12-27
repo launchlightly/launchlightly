@@ -1,7 +1,7 @@
 import type { Hono } from 'hono';
 import type { Env } from '../env';
 import { newClientSideId, newId, newMobileKey, newSdkKey, now, seal, sha256, unseal } from '../crypto';
-import { ldEnvironment, ldProject, page, storeColor, wantsInternal } from './ldshape';
+import { approvalSettings, ldEnvironment, ldProject, page, storeColor, wantsInternal } from './ldshape';
 import { applyJsonPatch, PatchOp } from '../semantic';
 import { ValidationError } from '../compile';
 import { defaultEnvConfig } from '../compile';
@@ -20,6 +20,8 @@ export function envJson(e: any) {
     sdkKeyHint: e.sdk_key_hint,
     secureMode: !!e.secure_mode,
     version: e.version,
+    requireComments: !!e.require_comments,
+    approvalSettings: approvalSettings(e.approval_settings),
   };
 }
 
@@ -221,11 +223,16 @@ export function registerProjectRoutes(app: Hono<AppEnv>) {
       name: b.name ?? e.name, color, secure_mode: flag(b.secureMode, e.secure_mode), tags: JSON.stringify(Array.isArray(b.tags) ? b.tags : JSON.parse(e.tags ?? '[]')),
       default_ttl: Number.isFinite(b.defaultTtl) ? b.defaultTtl : e.default_ttl, default_track_events: flag(b.defaultTrackEvents, e.default_track_events),
       require_comments: flag(b.requireComments, e.require_comments), confirm_changes: flag(b.confirmChanges, e.confirm_changes), critical: flag(b.critical, e.critical),
+      approval_settings: b.approvalSettings ? JSON.stringify({
+        required: !!b.approvalSettings.required, minNumApprovals: Math.max(1, Math.min(10, Number(b.approvalSettings.minNumApprovals ?? 1) || 1)),
+        canReviewOwnRequest: !!b.approvalSettings.canReviewOwnRequest, canApplyDeclinedChanges: b.approvalSettings.canApplyDeclinedChanges !== false,
+        requiredApprovalTags: Array.isArray(b.approvalSettings.requiredApprovalTags) ? b.approvalSettings.requiredApprovalTags.map(String) : [],
+      }) : e.approval_settings,
     };
     await c.env.DB.batch([
       c.env.DB.prepare(`UPDATE environments SET name = ?, color = ?, secure_mode = ?, tags = ?, default_ttl = ?, default_track_events = ?, require_comments = ?,
-          confirm_changes = ?, critical = ? WHERE id = ?`)
-        .bind(next.name, next.color, next.secure_mode, next.tags, next.default_ttl, next.default_track_events, next.require_comments, next.confirm_changes, next.critical, e.id),
+          confirm_changes = ?, critical = ?, approval_settings = ? WHERE id = ?`)
+        .bind(next.name, next.color, next.secure_mode, next.tags, next.default_ttl, next.default_track_events, next.require_comments, next.confirm_changes, next.critical, next.approval_settings ?? null, e.id),
       auditStmt(c.env, actorOf(c as C), p.id, e.id, 'environment', e.key, 'update', '', ldEnvironment(e, p.key), ldEnvironment({ ...e, ...next }, p.key)),
     ]);
     return c.json(wantsInternal(c as C) ? envJson({ ...e, ...next }) : await ldEnvOut(c as C, p, { ...e, ...next }));

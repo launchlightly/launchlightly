@@ -136,8 +136,18 @@ export function ldEnvironment(e: any, projectKey: string, apiKey = '') {
     _id: e.client_side_id, key: e.key, name: e.name, apiKey, mobileKey: e.mobile_key, color: hexColor(e.color),
     defaultTtl: e.default_ttl ?? 0, secureMode: !!e.secure_mode, defaultTrackEvents: !!e.default_track_events,
     requireComments: !!e.require_comments, confirmChanges: !!e.confirm_changes, tags: JSON.parse(e.tags ?? '[]'), critical: !!e.critical,
+    approvalSettings: approvalSettings(e.approval_settings),
     // Flagwire's own names.
     clientSideId: e.client_side_id, sdkKeyHint: e.sdk_key_hint, version: e.version,
+  };
+}
+
+export function approvalSettings(raw: string | null) {
+  const s = raw ? JSON.parse(raw) : {};
+  return {
+    required: !!s.required, bypassApprovalsForPendingChanges: false, minNumApprovals: s.minNumApprovals ?? 1, canReviewOwnRequest: !!s.canReviewOwnRequest,
+    canApplyDeclinedChanges: s.canApplyDeclinedChanges ?? true, autoApplyApprovedChanges: false, serviceKind: 'launchdarkly', serviceConfig: {},
+    requiredApprovalTags: s.requiredApprovalTags ?? [],
   };
 }
 

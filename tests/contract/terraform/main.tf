@@ -156,11 +156,33 @@ resource "launchdarkly_metric" "purchase" {
   tags        = ["terraform"]
 }
 
+resource "launchdarkly_custom_role" "toggler" {
+  key              = "${var.project_key}-toggler"
+  name             = "Production toggler"
+  description      = var.changed ? "Can turn production flags on and off (v2)" : "Can turn production flags on and off"
+  base_permissions = "reader"
+  policy_statements = [{
+    effect    = "allow"
+    actions   = ["updateOn"]
+    resources = ["proj/${launchdarkly_project.shop.key}:env/production:flag/*"]
+  }]
+}
+
 resource "launchdarkly_team_member" "dev" {
-  email      = var.member_email
-  first_name = "Terra"
-  last_name  = "Form"
-  role       = "writer"
+  email        = var.member_email
+  first_name   = "Terra"
+  last_name    = "Form"
+  role         = "reader"
+  custom_roles = [launchdarkly_custom_role.toggler.key]
+}
+
+resource "launchdarkly_team" "release" {
+  key              = "${var.project_key}-release"
+  name             = var.changed ? "Release team (v2)" : "Release team"
+  description      = "Ships things"
+  member_ids       = [launchdarkly_team_member.dev.id]
+  maintainers      = []
+  custom_role_keys = [launchdarkly_custom_role.toggler.key]
 }
 
 output "flag_id" { value = launchdarkly_feature_flag.checkout.id }

@@ -9,6 +9,12 @@ export interface Env {
   ADMIN_BOOTSTRAP_TOKEN: string;
   EVENTS_MODE?: string;
   BIG_SEGMENT_LIMIT?: string;
+  OIDC_ISSUER?: string;
+  OIDC_CLIENT_ID?: string;
+  OIDC_CLIENT_SECRET?: string;
+  OIDC_ALLOWED_DOMAINS?: string;
+  OIDC_DEFAULT_ROLE?: string;
+  SSO_ONLY?: string;
 }
 
 export interface Actor {
