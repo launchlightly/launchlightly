@@ -91,8 +91,8 @@ client.close();
 // ---- importer ----
 const fixture = await startFixture(8799);
 r = await call('/import/launchdarkly', { method: 'POST', body: { accessToken: 'api-ld-fixture-token', projectKey: 'shop', newProjectKey: `shop-${P}`, apiHost: 'http://127.0.0.1:8799' } });
-check('import reads the project', r.status === 201 && r.data.flags === 2 && r.data.segments === 1, JSON.stringify(r.data?.message ?? r.data?.warnings));
-check('import reports skipped big segments', (r.data.warnings ?? []).some((w) => w.includes('big')));
+check('import reads the project', r.status === 201 && r.data.flags === 2 && r.data.segments === 2, JSON.stringify(r.data?.message ?? r.data?.warnings));
+check('import reports big segments created empty', (r.data.warnings ?? []).some((w) => w.includes('big')));
 check('bad LaunchDarkly token is reported', (await call('/import/launchdarkly', { method: 'POST', body: { accessToken: 'wrong', projectKey: 'shop', newProjectKey: `shop2-${P}`, apiHost: 'http://127.0.0.1:8799' } })).status === 400);
 fixture.close();
 if (r.status === 201) {

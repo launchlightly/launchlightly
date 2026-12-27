@@ -17,15 +17,16 @@ Self-hosted feature flags on Cloudflare Workers that work with LaunchDarkly's op
 | Dashboard | Projects, environments and keys, flags list with toggles, targeting editor with review step, flag settings, copy targeting between environments, archive, audit log with before and after |
 | Accounts | Owner account created on first visit with a setup token, password sign-in, roles (admin, writer, reader) |
 | Browser SDKs (client-side ID) | `/sdk/evalx/{env}`, `/eval/{env}` streams, `/ping`, goals, event posts and image beacons, CORS, secure mode. Checked with the Node.js client-side SDK; CI also runs the official browser SDK in Chromium |
-| Mobile SDKs (mobile key) | `/msdk/evalx`, `/meval` and `/mping` streams, event posts. Checked at the protocol level only; not yet run with a real Android, iOS or Flutter app |
+| Mobile SDKs (mobile key) | `/msdk/evalx`, `/meval` and `/mping` streams (GET and REPORT), event posts. Tested with LaunchDarkly's React Native SDK (its real client code, run under Node) and Android SDK (under Robolectric in CI). iOS and Flutter use the same endpoints but are not run in CI |
 | Segments | Rule-based and list-based segments with a dashboard page; segment changes re-evaluate open client streams |
+| Big segments | Up to 100,000 keys per segment (`BIG_SEGMENT_LIMIT`), uploaded from a CSV or changed through LaunchDarkly's member API (`POST .../contexts` with `included`/`excluded` `add`/`remove`). Members are merged into the payload, so every SDK evaluates them with no Redis or DynamoDB big segment store |
 | Insights | Evaluation counts per flag and variation from SDK summary events, custom event counts, connected SDKs from diagnostic events, a contexts browser and a live events view (the last two need `EVENTS_MODE=full`) |
 | REST API | `/api/v2` with API access tokens, JSON Patch and a subset of LaunchDarkly's semantic patch instructions |
 | Team | Members with admin, writer and reader roles; added by an admin with a one-time password (no email is sent) |
 | Scheduled changes | Turn a flag on or off at a set time, run by the environment's Durable Object alarm |
 | Flag Delivery v2 | `/sdk/poll` and `/sdk/stream` with full and incremental transfers, `basis` resume, and the client-side `/sdk/poll/eval` and `/sdk/stream/eval` paths. Checked with the Node.js SDK's new data system (`dataSystem: {}`) |
 | Edge SDK (Cloudflare) | Every change is mirrored to Workers KV under `LD-Env-{client-side ID}`, the key LaunchDarkly's Cloudflare SDK reads, so a Worker that binds the same KV namespace evaluates flags with no network call |
-| Import | Copy a project (environments, flags, segments) from LaunchDarkly with a read-only access token; big segments are skipped |
+| Import | Copy a project (environments, flags, segments) from LaunchDarkly with a read-only access token; big segments are created empty, because LaunchDarkly's API does not list their members |
 
 ## Deploy
 
@@ -143,11 +144,18 @@ npm run test:client  # browser and mobile endpoints, secure mode, CORS
 npm run test:platform  # REST API, roles, schedules, insights, importer (needs EVENTS_MODE=full)
 npm run test:fdv2    # Flag Delivery v2 with the Node.js SDK's new data system
 npm run test:edge    # Cloudflare edge SDK reading the KV payload
+npm install --prefix tests/contract/mobile && npm run test:mobile   # React Native SDK
+npm run test:bigseg  # big segments
+node tests/contract/android/prepare.mjs && (cd tests/contract/android && FLAGWIRE_ANDROID_STATE=$PWD/state.json gradle testDebugUnitTest)  # Android SDK
 npm run test:ruby    # needs: gem install launchdarkly-server-sdk
 npm run test:php     # needs: composer install -d tests/contract/php
 ```
 
 CI runs all of them plus a browser smoke test of the dashboard and uploads its screenshots.
+
+## Roadmap
+
+What is still missing compared with LaunchDarkly, and the order it is being built in, is in [docs/PARITY.md](docs/PARITY.md).
 
 ## Licenses
 
@@ -169,7 +177,10 @@ Create a token under **Team and API**, then send it as the `Authorization` heade
 | GET, PATCH, DELETE | `/api/v2/flags/{p}/{f}` | PATCH takes plain settings, JSON Patch (`[ops]` or `{ patch, comment }`) or semantic patch (`Content-Type: application/json; domain-model=launchdarkly.semanticpatch`) |
 | PUT | `/api/v2/flags/{p}/{f}/environments/{e}` | Replace one environment's targeting (`{ config, version, comment }`) |
 | GET, POST, DELETE | `/api/v2/flags/{p}/{f}/environments/{e}/scheduled[/{id}]` | Scheduled changes |
-| GET, PUT, DELETE | `/api/v2/segments/{p}/{e}[/{s}]` | Segments |
+| GET, POST, PUT, DELETE | `/api/v2/segments/{p}/{e}[/{s}]` | Segments (POST creates; `unbounded: true` makes a big segment) |
+| GET, POST | `/api/v2/segments/{p}/{e}/{s}/contexts[/{key}]` | Big segment members: list (`limit`, `offset`, `excluded=true`), change, look up one key |
+| POST | `/api/v2/segments/{p}/{e}/{s}/imports` | Upload members from a CSV (multipart `file`, or the CSV as the body); `mode=merge` or `replace` |
+| GET | `/api/v2/segments/{p}/{e}/{s}/export` | Download members as CSV |
 | GET | `/api/v2/auditlog` | Audit log (`project`, `env`, `kind`, `key`, `before`, `limit`) |
 | GET | `/api/v2/insights/{p}/{e}/flags[/{f}]`, `/api/v2/contexts/{p}/{e}`, `/api/v2/sdks/{p}/{e}` | Insights |
 | POST | `/api/v2/import/launchdarkly` | Import a project from LaunchDarkly |

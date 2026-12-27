@@ -8,6 +8,7 @@ export interface Env {
   SESSION_SECRET: string;
   ADMIN_BOOTSTRAP_TOKEN: string;
   EVENTS_MODE?: string;
+  BIG_SEGMENT_LIMIT?: string;
 }
 
 export interface Actor {

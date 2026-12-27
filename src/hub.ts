@@ -1,7 +1,7 @@
 import { DurableObject } from 'cloudflare:workers';
 import type { Actor, Env } from './env';
 import {
-  checkPrerequisiteCycle, compileFlag, compileSegment, FlagDef, FlagEnvConfig, SegmentConfig,
+  BigMembers, checkPrerequisiteCycle, compileFlag, compileSegment, FlagDef, FlagEnvConfig, SegmentConfig,
   validateEnvConfig, validateSegmentConfig, ValidationError,
 } from './compile';
 import { now } from './crypto';
@@ -25,7 +25,10 @@ export interface Payload {
 export type HubResult<T> = { ok: true; value: T } | { ok: false; status: number; error: string };
 
 interface FlagState { id: string; def: FlagDef; cfg: FlagEnvConfig; version: number; archived: boolean }
-interface SegmentState { id: string; key: string; salt: string; cfg: SegmentConfig; version: number }
+interface SegmentState { id: string; key: string; salt: string; cfg: SegmentConfig; version: number; big?: BigMembers }
+
+/** Changes to a big segment's members. `replace` first removes every current member. */
+export interface MemberChanges { included?: { add?: string[]; remove?: string[] }; excluded?: { add?: string[]; remove?: string[] }; replace?: boolean }
 
 const fail = (status: number, error: string): HubResult<never> => ({ ok: false, status, error });
 
@@ -52,10 +55,12 @@ export class EnvHub extends DurableObject<Env> {
     const db = this.env.DB;
     const envRow = await db.prepare('SELECT id, project_id, client_side_id, version FROM environments WHERE id = ?').bind(envId).first<any>();
     if (!envRow) return false;
-    const [flagRows, segRows] = await db.batch([
+    const [flagRows, segRows, memberRows] = await db.batch([
       db.prepare(`SELECT f.id, f.key, f.kind, f.variations, f.client_side, f.salt, f.archived, fe.config, fe.version
                   FROM flags f JOIN flag_envs fe ON fe.flag_id = f.id WHERE fe.env_id = ?`).bind(envId),
-      db.prepare('SELECT id, key, salt, config, version FROM segments WHERE env_id = ?').bind(envId),
+      db.prepare('SELECT id, key, salt, config, version, unbounded, unbounded_context_kind FROM segments WHERE env_id = ?').bind(envId),
+      db.prepare(`SELECT m.segment_id, m.context_key, m.included FROM segment_members m JOIN segments s ON s.id = m.segment_id
+                  WHERE s.env_id = ? AND s.unbounded = 1`).bind(envId),
     ]);
     this.envId = envId;
     this.projectId = envRow.project_id;
@@ -72,8 +77,15 @@ export class EnvHub extends DurableObject<Env> {
         archived: !!r.archived,
       });
     }
+    const bigById = new Map<string, BigMembers>();
     for (const r of segRows.results as any[]) {
-      this.segments.set(r.key, { id: r.id, key: r.key, salt: r.salt, cfg: JSON.parse(r.config), version: r.version });
+      const big = r.unbounded ? { contextKind: r.unbounded_context_kind || 'user', included: new Set<string>(), excluded: new Set<string>() } : undefined;
+      if (big) bigById.set(r.id, big);
+      this.segments.set(r.key, { id: r.id, key: r.key, salt: r.salt, cfg: JSON.parse(r.config), version: r.version, big });
+    }
+    for (const m of memberRows.results as any[]) {
+      const big = bigById.get(m.segment_id);
+      if (big) (m.included ? big.included : big.excluded).add(m.context_key);
     }
     this.loaded = true;
     this.payloadCache = null;
@@ -90,7 +102,7 @@ export class EnvHub extends DurableObject<Env> {
       const flags: Record<string, unknown> = {};
       for (const [k, f] of this.flags) if (!f.archived) flags[k] = this.sdkFlag(f);
       const segments: Record<string, unknown> = {};
-      for (const [k, s] of this.segments) segments[k] = compileSegment(s.key, s.salt, s.cfg, s.version);
+      for (const [k, s] of this.segments) segments[k] = compileSegment(s.key, s.salt, s.cfg, s.version, s.big);
       this.payloadCache = { flags, segments };
     }
     return this.payloadCache;
@@ -239,7 +251,8 @@ export class EnvHub extends DurableObject<Env> {
     });
   }
 
-  async upsertSegment(envId: string, key: string, input: { name: string; description: string; config: SegmentConfig },
+  async upsertSegment(envId: string, key: string,
+    input: { name: string; description: string; config: SegmentConfig; unbounded?: boolean; unboundedContextKind?: string },
     expectedVersion: number | null, actor: Actor, comment: string): Promise<HubResult<{ version: number }>> {
     return this.serial(async () => {
       if (!(await this.load(envId))) return fail(404, 'Environment not found');
@@ -254,21 +267,96 @@ export class EnvHub extends DurableObject<Env> {
       const version = this.version + 1;
       const id = existing?.id ?? crypto.randomUUID();
       const salt = existing?.salt ?? crypto.randomUUID().replace(/-/g, '');
+      // Whether a segment is big is fixed when it is created.
+      const big: BigMembers | undefined = existing ? existing.big
+        : input.unbounded ? { contextKind: input.unboundedContextKind || 'user', included: new Set(), excluded: new Set() } : undefined;
       await this.env.DB.batch([
         existing
           ? this.env.DB.prepare('UPDATE segments SET name = ?, description = ?, config = ?, version = ?, updated_at = ? WHERE id = ?')
             .bind(input.name, input.description, JSON.stringify(input.config), version, now(), id)
-          : this.env.DB.prepare('INSERT INTO segments (id, env_id, key, name, description, config, salt, version, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-            .bind(id, envId, key, input.name, input.description, JSON.stringify(input.config), salt, version, now(), now()),
+          : this.env.DB.prepare(`INSERT INTO segments (id, env_id, key, name, description, config, salt, version, created_at, updated_at, unbounded, unbounded_context_kind)
+              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+            .bind(id, envId, key, input.name, input.description, JSON.stringify(input.config), salt, version, now(), now(), big ? 1 : 0, big?.contextKind ?? 'user'),
         this.env.DB.prepare('UPDATE environments SET version = ? WHERE id = ?').bind(version, envId),
         this.audit(actor, 'segment', key, existing ? 'update' : 'create', comment, existing?.cfg, input.config),
       ]);
       this.version = version;
-      const state = { id, key, salt, cfg: input.config, version };
+      const state = { id, key, salt, cfg: input.config, version, big };
       this.segments.set(key, state);
-      await this.publish({ event: 'patch', data: { path: `/segments/${key}`, data: compileSegment(key, salt, input.config, version) } });
+      await this.publish({ event: 'patch', data: { path: `/segments/${key}`, data: compileSegment(key, salt, input.config, version, big) } });
       return { ok: true, value: { version } };
     });
+  }
+
+  /**
+   * Adds or removes big segment members. Keys go to D1 in chunks (as JSON arrays, so a
+   * chunk is one statement), then SDKs get one patch with the merged segment.
+   */
+  async updateBigMembers(envId: string, key: string, changes: MemberChanges, limit: number, actor: Actor, comment: string)
+    : Promise<HubResult<{ version: number; included: number; excluded: number }>> {
+    return this.serial(async () => {
+      if (!(await this.load(envId))) return fail(404, 'Environment not found');
+      const seg = this.segments.get(key);
+      if (!seg) return fail(404, 'Segment not found');
+      if (!seg.big) return fail(400, 'This is not a big segment. Edit its included and excluded lists instead.');
+      const clean = (a: unknown) => (Array.isArray(a) ? a.map(String).map((k) => k.trim()).filter(Boolean) : []);
+      const inc = new Set(changes.replace ? [] : seg.big.included);
+      const exc = new Set(changes.replace ? [] : seg.big.excluded);
+      for (const k of clean(changes.included?.remove)) inc.delete(k);
+      for (const k of clean(changes.excluded?.remove)) exc.delete(k);
+      for (const k of clean(changes.included?.add)) { inc.add(k); exc.delete(k); }
+      for (const k of clean(changes.excluded?.add)) { exc.add(k); inc.delete(k); }
+      if (inc.size + exc.size > limit) return fail(400, `A big segment can hold up to ${limit} keys here (would have ${inc.size + exc.size}). Raise BIG_SEGMENT_LIMIT to allow more.`);
+
+      const db = this.env.DB;
+      const stmts: D1PreparedStatement[] = [];
+      const chunks = (keys: string[]) => { const out: string[][] = []; for (let i = 0; i < keys.length; i += 2000) out.push(keys.slice(i, i + 2000)); return out; };
+      const before = { included: seg.big.included.size, excluded: seg.big.excluded.size };
+      const removed = [...seg.big.included, ...seg.big.excluded].filter((k) => !inc.has(k) && !exc.has(k));
+      const upserts = [...[...inc].filter((k) => !seg.big!.included.has(k)).map((k) => [k, 1] as const),
+        ...[...exc].filter((k) => !seg.big!.excluded.has(k)).map((k) => [k, 0] as const)];
+      if (changes.replace) stmts.push(db.prepare('DELETE FROM segment_members WHERE segment_id = ?').bind(seg.id));
+      else for (const c of chunks(removed)) {
+        stmts.push(db.prepare('DELETE FROM segment_members WHERE segment_id = ? AND context_key IN (SELECT value FROM json_each(?))').bind(seg.id, JSON.stringify(c)));
+      }
+      const rows = changes.replace ? [...[...inc].map((k) => [k, 1] as const), ...[...exc].map((k) => [k, 0] as const)] : upserts;
+      for (let i = 0; i < rows.length; i += 2000) {
+        stmts.push(db.prepare(`INSERT INTO segment_members (segment_id, context_key, included)
+          SELECT ?, json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?) WHERE true
+          ON CONFLICT (segment_id, context_key) DO UPDATE SET included = excluded.included`).bind(seg.id, JSON.stringify(rows.slice(i, i + 2000))));
+      }
+      const version = this.version + 1;
+      const after = { included: inc.size, excluded: exc.size };
+      stmts.push(
+        db.prepare('UPDATE segments SET version = ?, member_count = ?, updated_at = ? WHERE id = ?').bind(version, inc.size + exc.size, now(), seg.id),
+        db.prepare('UPDATE environments SET version = ? WHERE id = ?').bind(version, envId),
+        this.audit(actor, 'segment', key, changes.replace ? 'replace-members' : 'update-members', comment, before, after),
+      );
+      // D1 runs a batch as one transaction; very large changes go in several.
+      for (let i = 0; i < stmts.length; i += 50) await db.batch(stmts.slice(i, i + 50));
+      this.version = version;
+      seg.version = version;
+      seg.big = { contextKind: seg.big.contextKind, included: inc, excluded: exc };
+      await this.publish({ event: 'patch', data: { path: `/segments/${key}`, data: compileSegment(key, seg.salt, seg.cfg, version, seg.big) } });
+      return { ok: true, value: { version, ...after } };
+    });
+  }
+
+  /** Whether a key is in a big segment (for the membership lookup API). */
+  async bigMembership(envId: string, key: string, contextKey: string): Promise<{ included: boolean; excluded: boolean } | null> {
+    if (!(await this.load(envId))) return null;
+    const big = this.segments.get(key)?.big;
+    return big ? { included: big.included.has(contextKey), excluded: big.excluded.has(contextKey) } : null;
+  }
+
+  /** Lists big segment members, sorted, a page at a time. */
+  async bigMembers(envId: string, key: string, which: 'included' | 'excluded', offset: number, limit: number)
+    : Promise<{ total: number; items: string[] } | null> {
+    if (!(await this.load(envId))) return null;
+    const big = this.segments.get(key)?.big;
+    if (!big) return null;
+    const all = [...big[which]].sort();
+    return { total: all.length, items: all.slice(offset, offset + limit) };
   }
 
   async deleteSegment(envId: string, key: string, actor: Actor, comment: string): Promise<HubResult<{ version: number }>> {
