@@ -16,8 +16,11 @@ import { registerCodeRefRoutes } from './api/coderefs';
 import { registerAccessRoutes } from './api/access';
 import { registerSsoRoutes } from './api/sso';
 import type { AppEnv } from './api/util';
+import { registerIntegrationRoutes, registerTriggerEndpoint } from './integrations/api';
+import { kickNotifier } from './integrations/notifier';
 
 export { EnvHub } from './hub';
+export { Notifier } from './integrations/notifier';
 
 const app = new Hono<AppEnv>();
 
@@ -27,6 +30,8 @@ app.get('/status', (c) => c.json({ status: 'healthy', service: 'flagwire' }));
 registerFdv2Routes(app as unknown as Hono<{ Bindings: Env }>);
 registerClientRoutes(app as unknown as Hono<{ Bindings: Env }>);
 registerServerRoutes(app as unknown as Hono<{ Bindings: Env }>);
+// Flag triggers: the secret URL that monitoring tools call.
+registerTriggerEndpoint(app as unknown as Hono<{ Bindings: Env }>);
 
 // Dashboard API. Everything under /api/v2 except the auth routes needs a signed-in user.
 registerAuthRoutes(app);
@@ -34,6 +39,13 @@ registerSsoRoutes(app);
 app.use('/api/v2/*', async (c, next) => {
   if (c.req.path.startsWith('/api/v2/auth/')) return next();
   return requireUser(c, next);
+});
+// After any change through the API, let the Notifier send webhooks and notifications.
+app.use('/api/v2/*', async (c, next) => {
+  await next();
+  if (c.req.method !== 'GET' && c.res.status < 400) {
+    kickNotifier(c.env, (p) => c.executionCtx.waitUntil(p), new URL(c.req.url).origin);
+  }
 });
 registerProjectRoutes(app);
 registerFlagRoutes(app);
@@ -45,6 +57,7 @@ registerImportRoutes(app);
 registerExperimentRoutes(app);
 registerCodeRefRoutes(app);
 registerAccessRoutes(app);
+registerIntegrationRoutes(app);
 // Who is calling (LaunchDarkly's caller identity), and the API root.
 app.get('/api/v2/caller-identity', (c) => {
   const u = c.get('user');

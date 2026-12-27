@@ -28,6 +28,10 @@ Self-hosted feature flags on Cloudflare Workers that work with LaunchDarkly's op
 | Custom roles and teams | Custom roles in LaunchDarkly's policy language (`effect`, `actions`, `resources` such as `proj/*:env/production:flag/*;tag`, deny wins), given to members directly or through teams. Tested with LaunchDarkly's Terraform provider (`launchdarkly_custom_role`, `launchdarkly_team`) |
 | Approvals | Per environment, flag changes can require approved change requests (minimum approvals, whether people may review their own) and a comment on every change. Requests are made from the dashboard or the API, reviewed, and applied |
 | Single sign-on | OpenID Connect (Okta, Microsoft Entra ID, Google, Auth0 and others) with PKCE; optional email domain allow-list, a default role for new people, and a setting that turns off password sign-in |
+| Webhooks | LaunchDarkly's webhook format (the audit log entry, signed with `X-LD-Signature`), filtered by policy statements, with retries and a delivery log. Tested with LaunchDarkly's Terraform provider (`launchdarkly_webhook`) |
+| Notifications | Audit log subscriptions that post to Slack, Microsoft Teams, Mattermost and Datadog (`launchdarkly_audit_log_subscription` works for the last three) |
+| Flag triggers | A secret URL per trigger that turns a flag on or off when a monitoring tool calls it; turn off, change the action or make a new URL. Tested with `launchdarkly_flag_trigger` |
+| Data export | SDK events forwarded as they arrive to Segment, mParticle, Azure Event Hubs or any HTTP endpoint (signed). Kinesis, Pub/Sub and warehouse exports need LaunchDarkly's own cloud account and are not offered |
 | Scheduled changes | Turn a flag on or off at a set time, run by the environment's Durable Object alarm |
 | Flag Delivery v2 | `/sdk/poll` and `/sdk/stream` with full and incremental transfers, `basis` resume, and the client-side `/sdk/poll/eval` and `/sdk/stream/eval` paths. Checked with the Node.js SDK's new data system (`dataSystem: {}`) |
 | Edge SDK (Cloudflare) | Every change is mirrored to Workers KV under `LD-Env-{client-side ID}`, the key LaunchDarkly's Cloudflare SDK reads, so a Worker that binds the same KV namespace evaluates flags with no network call |
@@ -155,6 +159,7 @@ npm install --prefix tests/contract/mobile && npm run test:mobile   # React Nati
 npm run test:bigseg  # big segments
 npm run test:experiments  # metrics, experiments, browser goals
 npm run test:restapi # LaunchDarkly-shaped REST API
+npm run test:integrations  # webhooks, notifications, triggers, data export (local receivers on port 8799)
 npm run test:access  # custom roles, teams, approvals, single sign-on (needs the OIDC_* lines from CI in .dev.vars)
 PROVIDER_DIR=$(go env GOPATH)/bin npm run test:terraform   # after go install of the provider (see CI)
 LD_FIND_CODE_REFS=$(go env GOPATH)/bin/ld-find-code-refs npm run test:coderefs
@@ -222,6 +227,12 @@ Admins see each environment's SDK key (`apiKey`) in API responses, as in LaunchD
 | GET, POST, DELETE | `/api/v2/projects/{p}/flags/{f}/environments/{e}/approval-requests[/{id}]` | Change requests (`instructions` as semantic patch, or a full `config`) |
 | POST | `.../approval-requests/{id}/reviews`, `.../approval-requests/{id}/apply` | Approve, decline or comment (`kind`); apply once approved |
 | GET | `/api/v2/projects/{p}/environments/{e}/approval-requests` | All change requests in an environment |
+| GET, POST, PATCH, DELETE | `/api/v2/webhooks[/{id}]` | Webhooks (`url`, `secret` or `sign`, `statements`, `on`, `tags`); `/deliveries` lists recent sends |
+| GET, POST, PATCH, DELETE | `/api/v2/integrations/{slack,msteams,mattermost,datadog}[/{id}]` | Audit log subscriptions (`name`, `config`, `statements`, `on`) |
+| GET, POST, PATCH, DELETE | `/api/v2/flags/{p}/{f}/triggers/{e}[/{id}]` | Flag triggers; PATCH takes `enableTrigger`, `disableTrigger`, `cycleTriggerUrl`, `replaceTriggerActionInstructions` |
+| POST | `/webhook/triggers/{id}/{secret}` | The trigger URL itself (no sign-in) |
+| GET, POST, PATCH, DELETE | `/api/v2/destinations[/{p}/{e}[/{id}]]` | Data export destinations |
+| GET | `/api/v2/auditlog/{id}` | One audit log entry in LaunchDarkly's shape |
 | POST | `/api/v2/import/launchdarkly` | Import a project from LaunchDarkly |
 
 Semantic patch instructions: `turnFlagOn`, `turnFlagOff`, `addTargets`, `removeTargets`, `replaceTargets`, `addRule`, `removeRule`, `replaceRules`, `updateRuleVariationOrRollout`, `updateRuleDescription`, `reorderRules`, `updateFallthroughVariationOrRollout`, `updateOffVariation`, `addPrerequisite`, `updatePrerequisite`, `removePrerequisite`, `replacePrerequisites`, `updateName`, `updateDescription`, `addTags`, `removeTags`, `markTemporary`, `markPermanent`, `archiveFlag`, `restoreFlag`. Variations are referenced by index (`"variation": 0`) rather than by variation id.

@@ -1,3 +1,4 @@
+import { exportEvents } from '../integrations/export';
 import type { Context } from 'hono';
 import type { Env } from '../env';
 import { hubFor } from './stream';
@@ -25,6 +26,10 @@ type Source = 'server' | 'client' | 'mobile';
 export async function acceptEvents(c: Context<{ Bindings: Env }>, envId: string, diagnostic: boolean,
   source: Source = 'server', parsed?: unknown): Promise<Response> {
   const body = parsed === undefined ? await readEventBody(c.req.raw) : parsed;
+  if (body && !diagnostic) {
+    const exp = exportEvents(c.env, envId, source, body).catch((e) => console.error('data export failed', e));
+    try { c.executionCtx.waitUntil(exp); } catch { await exp; }
+  }
   if (body && (c.env.EVENTS_MODE ?? 'summary') !== 'off') {
     const work = processEvents(c.env, envId, source, diagnostic, body).catch((e) => console.error('event processing failed', e));
     try { c.executionCtx.waitUntil(work); } catch { await work; }
