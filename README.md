@@ -10,7 +10,7 @@ Self-hosted feature flags on Cloudflare Workers that work with LaunchDarkly's op
 
 | Area | Status |
 | --- | --- |
-| Server-side SDKs (streaming `/all`, older `/flags`, polling `/sdk/latest-*`, PHP `/sdk/flags`) | Tested in CI with the official Node.js, Go, Python, Java and .NET SDKs |
+| Server-side SDKs (streaming `/all`, older `/flags`, polling `/sdk/latest-*`, PHP `/sdk/flags`) | Tested with the official Node.js, Go, Python, Java, .NET, Ruby and PHP SDKs |
 | Live updates | A dashboard change reaches connected SDKs in tens of milliseconds |
 | Targeting | On/off, prerequisites, individual targets by context kind, rules with all 15 operators, percentage rollouts, segments, off variation |
 | Server-side evaluation endpoint (`/sdk/evalx`) | Uses LaunchDarkly's own open-source evaluator; matches the SDKs on every test context |
@@ -23,6 +23,8 @@ Self-hosted feature flags on Cloudflare Workers that work with LaunchDarkly's op
 | REST API | `/api/v2` with API access tokens, JSON Patch and a subset of LaunchDarkly's semantic patch instructions |
 | Team | Members with admin, writer and reader roles; added by an admin with a one-time password (no email is sent) |
 | Scheduled changes | Turn a flag on or off at a set time, run by the environment's Durable Object alarm |
+| Flag Delivery v2 | `/sdk/poll` and `/sdk/stream` with full and incremental transfers, `basis` resume, and the client-side `/sdk/poll/eval` and `/sdk/stream/eval` paths. Checked with the Node.js SDK's new data system (`dataSystem: {}`) |
+| Edge SDK (Cloudflare) | Every change is mirrored to Workers KV under `LD-Env-{client-side ID}`, the key LaunchDarkly's Cloudflare SDK reads, so a Worker that binds the same KV namespace evaluates flags with no network call |
 | Import | Copy a project (environments, flags, segments) from LaunchDarkly with a read-only access token; big segments are skipped |
 
 ## Deploy
@@ -78,6 +80,21 @@ var config = Configuration.Builder(sdkKey)
   .ServiceEndpoints(Components.ServiceEndpoints().RelayProxy(new Uri("https://flags.example.com"))).Build();
 ```
 
+```ruby
+# Ruby
+config = LaunchDarkly::Config.new(base_uri: URL, stream_uri: URL, events_uri: URL)
+```
+
+```php
+// PHP (polls per request; add a cache in production)
+$client = new LDClient($sdkKey, ['base_uri' => $url, 'events_uri' => $url]);
+```
+
+```ts
+// Cloudflare Workers edge SDK: bind Flagwire's FLAGS_KV namespace to your Worker as LD_KV
+const client = init(env.CLIENT_SIDE_ID, env.LD_KV);
+```
+
 The dashboard's **Environments** page shows these snippets with your URL filled in.
 
 ## How it works
@@ -124,6 +141,10 @@ python tests/contract/python/run.py
 (cd tests/contract/dotnet && dotnet run)
 npm run test:client  # browser and mobile endpoints, secure mode, CORS
 npm run test:platform  # REST API, roles, schedules, insights, importer (needs EVENTS_MODE=full)
+npm run test:fdv2    # Flag Delivery v2 with the Node.js SDK's new data system
+npm run test:edge    # Cloudflare edge SDK reading the KV payload
+npm run test:ruby    # needs: gem install launchdarkly-server-sdk
+npm run test:php     # needs: composer install -d tests/contract/php
 ```
 
 CI runs all of them plus a browser smoke test of the dashboard and uploads its screenshots.

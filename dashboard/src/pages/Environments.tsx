@@ -11,6 +11,9 @@ function Snippet({ env, origin }: { env: Environment; origin: string }) {
     python: `import ldclient\nfrom ldclient.config import Config\n\nldclient.set_config(Config(os.environ["SDK_KEY"],\n  base_uri="${origin}", stream_uri="${origin}", events_uri="${origin}"))`,
     java: `LDConfig config = new LDConfig.Builder()\n  .serviceEndpoints(Components.serviceEndpoints().relayProxy("${origin}"))\n  .build();\nLDClient client = new LDClient(System.getenv("SDK_KEY"), config);`,
     dotnet: `var config = Configuration.Builder(sdkKey)\n  .ServiceEndpoints(Components.ServiceEndpoints().RelayProxy("${origin}"))\n  .Build();\nvar client = new LdClient(config);`,
+    ruby: `config = LaunchDarkly::Config.new(\n  base_uri: "${origin}", stream_uri: "${origin}", events_uri: "${origin}")\nclient = LaunchDarkly::LDClient.new(ENV["SDK_KEY"], config)`,
+    php: `$client = new LaunchDarkly\\LDClient(getenv('SDK_KEY'), [\n  'base_uri' => '${origin}',\n  'events_uri' => '${origin}',\n]);`,
+    edge: `// Bind this deployment's FLAGS_KV namespace to your Worker as LD_KV\nimport { init } from '@launchdarkly/cloudflare-server-sdk';\n\nconst client = init('${env.clientSideId}', env.LD_KV);`,
     browser: `import { initialize } from 'launchdarkly-js-client-sdk';\n\nconst client = initialize('${env.clientSideId}', context, {\n  baseUrl: '${origin}',\n  streamUrl: '${origin}',\n  eventsUrl: '${origin}',\n});`,
   };
   return (
