@@ -14,7 +14,11 @@
     "test:node": "node tests/contract/node/run.mjs",
     "test:go": "cd tests/contract/go && go run .",
     "test:client": "node tests/contract/client/run.mjs",
-    "test:platform": "node tests/contract/platform/run.mjs"
+    "test:platform": "node tests/contract/platform/run.mjs",
+    "test:fdv2": "node tests/contract/fdv2/run.mjs",
+    "test:edge": "node tests/contract/edge/run.mjs",
+    "test:ruby": "ruby tests/contract/ruby/run.rb",
+    "test:php": "php tests/contract/php/run.php"
   },
   "dependencies": {
     "@launchdarkly/js-server-sdk-common": "^2.28.1",
@@ -23,6 +27,7 @@
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261223.1",
+    "@launchdarkly/cloudflare-server-sdk": "^2.7.60",
     "@launchdarkly/js-client-sdk": "^4.14.8",
     "@launchdarkly/node-server-sdk": "^9.18.1",
     "@types/react": "^19.3.4",

@@ -7,3 +7,4 @@ tests/ui/screenshots/
 tests/contract/java/target/
 tests/contract/dotnet/bin/
 tests/contract/dotnet/obj/
+tests/contract/php/vendor/

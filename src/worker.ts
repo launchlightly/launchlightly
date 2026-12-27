@@ -2,6 +2,7 @@ import { Hono } from 'hono';
 import type { Env } from './env';
 import { registerServerRoutes } from './sdk/server';
 import { registerClientRoutes } from './sdk/client';
+import { registerFdv2Routes } from './sdk/fdv2';
 import { registerAuthRoutes, requireUser } from './api/auth';
 import { registerProjectRoutes } from './api/projects';
 import { registerFlagRoutes } from './api/flags';
@@ -19,6 +20,7 @@ const app = new Hono<AppEnv>();
 app.get('/status', (c) => c.json({ status: 'healthy', service: 'flagwire' }));
 
 // SDK-facing endpoints (same paths as LaunchDarkly's Relay Proxy).
+registerFdv2Routes(app as unknown as Hono<{ Bindings: Env }>);
 registerClientRoutes(app as unknown as Hono<{ Bindings: Env }>);
 registerServerRoutes(app as unknown as Hono<{ Bindings: Env }>);
 

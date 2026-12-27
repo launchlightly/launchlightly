@@ -15,6 +15,8 @@ const toggle = (flag, on) => fetch(`${S.base}/api/v2/flags/${S.project}/${flag}/
 const b64url = (obj) => Buffer.from(JSON.stringify(obj)).toString('base64url');
 const quiet = { error: console.error, warn: () => {}, info: () => {}, debug: () => {} };
 
+// Start from a known state, so this test can run after any other.
+await toggle('spike-flag', false);
 const client = init(S.sdkKey, { baseUri: S.base, streamUri: S.base, eventsUri: S.base, logger: quiet });
 try {
   await client.waitForInitialization({ timeout: 10 });
