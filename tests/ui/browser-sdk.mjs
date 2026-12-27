@@ -12,7 +12,12 @@ const bundle = await build({
 });
 const sdkJs = bundle.outputFiles[0].text;
 let failures = 0;
-const check = (name, ok, detail = '') => { if (!ok) failures++; console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${detail ? `  (${detail})` : ''}`); };
+const check = (name, ok, detail = '') => {
+  if (!ok) failures++;
+  console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${detail ? `  (${detail})` : ''}`);
+  // In GitHub Actions, failures also become annotations so they show on the PR.
+  if (!ok && process.env.GITHUB_ACTIONS) console.log(`::error title=${name}::${String(detail).replace(/\n/g, ' ').slice(0, 500)}`);
+};
 const toggle = (flag, on) => fetch(`${S.base}/api/v2/flags/${S.project}/${flag}/environments/${S.env}/toggle`, {
   method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: S.cookie }, body: JSON.stringify({ on }),
 });
