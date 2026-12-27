@@ -38,6 +38,8 @@ textarea { resize: vertical; min-height: 64px; }
 button { font: inherit; cursor: pointer; border-radius: 8px; padding: 7px 12px; border: 1px solid var(--line); background: var(--panel); color: var(--ink); }
 button:hover:not(:disabled) { background: var(--soft); }
 button:disabled { opacity: .55; cursor: default; }
+a.button { display: inline-block; text-decoration: none; border-radius: 8px; padding: 7px 12px; border: 1px solid var(--line); background: var(--panel); color: var(--ink); }
+a.button:hover { background: var(--soft); }
 button.primary { background: var(--brand); border-color: var(--brand); color: var(--brand-ink); font-weight: 600; }
 button.primary:hover:not(:disabled) { filter: brightness(1.08); background: var(--brand); }
 button.danger { color: var(--danger); border-color: var(--danger); }

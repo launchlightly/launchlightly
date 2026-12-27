@@ -7,7 +7,8 @@ import { actorOf, allowed, apiError, AppEnv, auditStmt, body, C, KEY_RE, project
 
 // Copies one project from LaunchDarkly into Flagwire through LaunchDarkly's public REST API,
 // using an access token the admin supplies. The token is used for these reads only and is
-// never stored. Big (synced or unbounded) segments are skipped and reported.
+// never stored. Big (synced or unbounded) segments are created empty and reported, since
+// LaunchDarkly's API does not list their members.
 
 const LD_API_VERSION = '20240415';
 
@@ -100,14 +101,16 @@ export function registerImportRoutes(app: Hono<AppEnv>) {
       try { segs = await ldAll(host, b.accessToken, `/api/v2/segments/${encodeURIComponent(b.projectKey)}/${encodeURIComponent(e.key)}`); }
       catch (err: any) { warnings.push(`Segments in ${e.key}: ${err.message}`); }
       for (const s of segs) {
-        if (s.unbounded || s.external) { warnings.push(`Skipped big segment ${s.key} in ${e.key} (not supported yet)`); continue; }
+        const big = !!(s.unbounded || s.external);
+        if (big) warnings.push(`Big segment ${s.key} in ${e.key}: created empty. LaunchDarkly's API does not list big segment members, so upload them from a file or your sync job.`);
         const config: SegmentConfig = {
           included: s.included ?? [], excluded: s.excluded ?? [],
           includedContexts: s.includedContexts ?? [], excludedContexts: s.excludedContexts ?? [],
           rules: (s.rules ?? []).map((r: any) => ({ id: r._id ?? crypto.randomUUID(), clauses: clauses(r.clauses).filter((cl: any) => cl.op !== 'segmentMatch'),
             ...(r.weight !== undefined && r.weight !== null ? { weight: r.weight, bucketBy: r.bucketBy ?? 'key', rolloutContextKind: r.rolloutContextKind ?? 'user' } : {}) })),
         };
-        const res = await hubFor(c.env, e.id).upsertSegment(e.id, s.key, { name: s.name ?? s.key, description: s.description ?? '', config }, null, actorOf(c as C), 'Imported from LaunchDarkly');
+        const res = await hubFor(c.env, e.id).upsertSegment(e.id, s.key, { name: s.name ?? s.key, description: s.description ?? '', config, unbounded: big, unboundedContextKind: s.unboundedContextKind ?? 'user' },
+          null, actorOf(c as C), 'Imported from LaunchDarkly');
         if (res.ok) segmentCount++; else warnings.push(`Segment ${s.key} in ${e.key}: ${(res as any).error}`);
       }
     }

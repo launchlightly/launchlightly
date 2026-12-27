@@ -6,6 +6,60 @@ import { ListInput, Modal, useAsync, useToast } from '../ui';
 type Rule = Segment['rules'][number];
 const blankClause = (): Clause => ({ contextKind: 'user', attribute: 'key', op: 'in', values: [] });
 
+/** Members of a big segment: upload a file, add or remove keys, look one up, download. */
+function BigMembers({ project, envKey, segment, readOnly, onChanged }: { project: string; envKey: string; segment: Segment; readOnly: boolean; onChanged: () => void }) {
+  const toast = useToast();
+  const base = `/segments/${project}/${envKey}/${segment.key}`;
+  const [counts, setCounts] = useState({ included: segment.memberCount ?? 0 });
+  const [keys, setKeys] = useState<string[]>([]);
+  const [lookup, setLookup] = useState('');
+  const [found, setFound] = useState<string>('');
+  const [mode, setMode] = useState<'merge' | 'replace'>('merge');
+  const [busy, setBusy] = useState(false);
+  const sample = useAsync(() => api<{ items: string[]; totalCount: number }>(`${base}/contexts?limit=20`), [base, counts]);
+  const run = async (fn: () => Promise<any>, ok: string) => {
+    setBusy(true);
+    try { const r = await fn(); setCounts({ included: (r?.included ?? 0) + (r?.excluded ?? 0) }); toast(ok); onChanged(); }
+    catch (x: any) { toast(x.message, true); } finally { setBusy(false); }
+  };
+  const upload = (file: File) => run(async () => api(`${base}/imports`, { body: { csv: await file.text(), mode } }),
+    mode === 'replace' ? 'Members replaced. Flags using this segment update live.' : 'Members added. Flags using this segment update live.');
+  const change = (op: 'add' | 'remove', excluded = false) => run(() => api(`${base}/contexts`, { body: { [excluded ? 'excluded' : 'included']: { [op]: keys } } }),
+    op === 'add' ? 'Keys added' : 'Keys removed');
+  return (
+    <div className="card stack">
+      <div className="spread">
+        <div><h3>Members</h3><div className="muted small">{segment.unboundedContextKind ?? 'user'} keys · {sample.data?.totalCount ?? counts.included} included</div></div>
+        <a className="button ghost" href={`/api/v2${base}/export`} download>Download CSV</a>
+      </div>
+      {!readOnly && <>
+        <div className="row wrap">
+          <label className="field"><span>Upload a CSV (first column is the key)</span>
+            <input type="file" accept=".csv,text/csv,text/plain" disabled={busy} onChange={(e) => e.target.files?.[0] && upload(e.target.files[0])} /></label>
+          <label className="field"><span>Mode</span>
+            <select value={mode} onChange={(e) => setMode(e.target.value as any)}><option value="merge">Add to current members</option><option value="replace">Replace every member</option></select></label>
+        </div>
+        <label className="field"><span>Keys to add or remove</span><ListInput value={keys} onChange={setKeys} placeholder="key-1, key-2" /></label>
+        <div className="row wrap">
+          <button disabled={busy || !keys.length} onClick={() => change('add')}>Include</button>
+          <button disabled={busy || !keys.length} onClick={() => change('add', true)}>Exclude</button>
+          <button disabled={busy || !keys.length} onClick={() => change('remove')}>Remove from included</button>
+          <button disabled={busy || !keys.length} onClick={() => change('remove', true)}>Remove from excluded</button>
+        </div>
+      </>}
+      <div className="row">
+        <input placeholder="Check a key" value={lookup} onChange={(e) => setLookup(e.target.value)} />
+        <button disabled={!lookup} onClick={async () => {
+          const m = await api<{ included: boolean; excluded: boolean }>(`${base}/contexts/${encodeURIComponent(lookup)}`);
+          setFound(m.included ? `${lookup} is included` : m.excluded ? `${lookup} is excluded` : `${lookup} is not listed`);
+        }}>Check</button>
+        {found && <span className="small">{found}</span>}
+      </div>
+      {(sample.data?.items.length ?? 0) > 0 && <div className="muted small mono">First keys: {sample.data!.items.join(', ')}{(sample.data!.totalCount > 20) ? ', …' : ''}</div>}
+    </div>
+  );
+}
+
 function SegmentEditor({ project, envKey, segment, onClose, onSaved, readOnly }: {
   project: string; envKey: string; segment: Segment | null; onClose: () => void; onSaved: () => void; readOnly: boolean;
 }) {
@@ -17,13 +71,15 @@ function SegmentEditor({ project, envKey, segment, onClose, onSaved, readOnly }:
   const [excluded, setExcluded] = useState<string[]>(segment?.excluded ?? []);
   const [rules, setRules] = useState<Rule[]>(segment?.rules ?? []);
   const [busy, setBusy] = useState(false);
+  const [unbounded, setUnbounded] = useState(segment?.unbounded ?? false);
+  const [kind, setKind] = useState(segment?.unboundedContextKind ?? 'user');
   const autoKey = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 
   const save = async () => {
     setBusy(true);
     try {
       await api(`/segments/${project}/${envKey}/${segment?.key ?? (key || autoKey)}`, { method: 'PUT', body: {
-        name, description, included, excluded, rules, version: segment?.version,
+        name, description, included, excluded, rules, version: segment?.version, unbounded, unboundedContextKind: kind,
       } });
       toast('Segment saved. Flags using it update live.');
       onSaved();
@@ -39,10 +95,17 @@ function SegmentEditor({ project, envKey, segment, onClose, onSaved, readOnly }:
           <label className="field"><span>Key</span><input className="mono" value={segment?.key ?? (key || autoKey)} disabled={!!segment} onChange={(e) => setKey(e.target.value)} /></label>
         </div>
         <label className="field"><span>Description</span><input value={description} onChange={(e) => setDescription(e.target.value)} /></label>
-        <div className="grid2">
+        {!segment && <div className="row wrap">
+          <label className="row small"><input type="checkbox" checked={unbounded} onChange={(e) => setUnbounded(e.target.checked)} />
+            Big segment: members come from a file or the API (up to tens of thousands of keys)</label>
+          {unbounded && <label className="row small">Context kind <input value={kind} onChange={(e) => setKind(e.target.value)} style={{ width: 140 }} /></label>}
+        </div>}
+        {!unbounded && <div className="grid2">
           <label className="field"><span>Always included (user keys)</span><ListInput value={included} onChange={setIncluded} rows={3} placeholder="user-1, user-2" /></label>
           <label className="field"><span>Always excluded (user keys)</span><ListInput value={excluded} onChange={setExcluded} rows={3} /></label>
-        </div>
+        </div>}
+        {segment?.unbounded && <BigMembers project={project} envKey={envKey} segment={segment} readOnly={readOnly} onChanged={() => {}} />}
+        {!segment && unbounded && <p className="muted small">Save the segment, then open it to upload members.</p>}
         <div>
           <div className="section-title"><h3>Rules</h3>
             <button type="button" className="link small" onClick={() => setRules([...rules, { id: crypto.randomUUID(), clauses: [blankClause()] }])}>+ Add rule</button></div>
@@ -110,7 +173,7 @@ export function SegmentsPage({ project, envKey, user }: PageProps) {
           <tbody>{segs.data!.items.map((s) => (
             <tr key={s.key} className="clickable" onClick={() => setEditing(s)}>
               <td><b>{s.name}</b><div className="mono muted">{s.key}</div></td>
-              <td className="small">{s.included.length} keys{s.excluded.length ? `, ${s.excluded.length} excluded` : ''}</td>
+              <td className="small">{s.unbounded ? <>{(s.memberCount ?? 0).toLocaleString()} keys <span className="pill">big</span></> : <>{s.included.length} keys{s.excluded.length ? `, ${s.excluded.length} excluded` : ''}</>}</td>
               <td className="small">{s.rules.length}</td>
               <td className="small muted">{ago(s.updatedAt)}</td>
               <td>{canWrite(user) && <button className="ghost" onClick={(e) => { e.stopPropagation(); remove(s); }}>Delete</button>}</td>

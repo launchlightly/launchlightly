@@ -24,7 +24,10 @@
   },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["EnvHub"] }],
   "vars": {
-    "EVENTS_MODE": "summary"
+    "EVENTS_MODE": "summary",
+    // Most keys one big segment may hold. Members ship inside the flag payload, so keep this
+    // well under what SDKs and Workers KV (25 MiB per value) handle comfortably.
+    "BIG_SEGMENT_LIMIT": "100000"
   },
   "observability": { "enabled": true }
 }

@@ -46,6 +46,7 @@ export interface Flag extends Omit<FlagSummary, 'environments'> { environments: 
 export interface Segment {
   key: string; name: string; description: string; version: number; updatedAt: number;
   included: string[]; excluded: string[]; rules: { id: string; clauses: Clause[]; weight?: number; bucketBy?: string }[];
+  unbounded?: boolean; unboundedContextKind?: string; memberCount?: number;
 }
 
 export const OPERATORS: { op: string; label: string; numeric?: boolean }[] = [

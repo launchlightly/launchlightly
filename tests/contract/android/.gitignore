@@ -1,0 +1,4 @@
+build/
+.gradle/
+state.json
+local.properties

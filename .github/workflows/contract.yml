@@ -64,6 +64,10 @@ jobs:
         run: npm run test:fdv2
       - name: Edge SDK reading the KV payload
         run: npm run test:edge
+      - name: React Native SDK (mobile key endpoints)
+        run: npm install --prefix tests/contract/mobile --no-audit --no-fund && npm run test:mobile
+      - name: Big segments
+        run: npm run test:bigseg
       - name: Browser SDK and dashboard in Chromium
         run: |
           npm i --no-save playwright@1 esbuild
@@ -76,5 +80,36 @@ jobs:
           name: dashboard-screenshots
           path: tests/ui/screenshots/
           if-no-files-found: ignore
+      - if: failure()
+        run: cat wrangler.log
+
+  android:
+    # LaunchDarkly's Android SDK on the JVM with Robolectric, against a local Flagwire.
+    runs-on: ubuntu-latest
+    env:
+      WRANGLER_SEND_METRICS: "false"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: '8.10.2' }
+      - run: npm ci
+      - run: npm run build
+      - name: Start Flagwire locally
+        run: |
+          printf 'SESSION_SECRET=ci-session-secret-0123456789abcdef\nADMIN_BOOTSTRAP_TOKEN=local-bootstrap-token\nEVENTS_MODE=full\n' > .dev.vars
+          npx wrangler d1 migrations apply DB --local
+          npx wrangler dev --port 8787 --ip 127.0.0.1 > wrangler.log 2>&1 &
+          for i in $(seq 1 60); do curl -sf http://127.0.0.1:8787/status && exit 0; sleep 2; done
+          cat wrangler.log; exit 1
+      - run: npm run test:setup && node tests/contract/android/prepare.mjs
+      - name: Android SDK (Robolectric)
+        working-directory: tests/contract/android
+        env:
+          FLAGWIRE_ANDROID_STATE: ${{ github.workspace }}/tests/contract/android/state.json
+        run: gradle testDebugUnitTest --no-daemon
       - if: failure()
         run: cat wrangler.log

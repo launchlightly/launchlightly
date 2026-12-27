@@ -185,14 +185,30 @@ export function compileFlag(def: FlagDef, cfg: FlagEnvConfig, version: number): 
   };
 }
 
-export function compileSegment(key: string, salt: string, cfg: SegmentConfig, version: number): Record<string, unknown> {
+/** Members of a big segment, all of one context kind. */
+export interface BigMembers { contextKind: string; included: Set<string>; excluded: Set<string> }
+
+export function compileSegment(key: string, salt: string, cfg: SegmentConfig, version: number, big?: BigMembers): Record<string, unknown> {
+  // Big segment members are merged into the ordinary lists, so every SDK (server, edge or
+  // our own evaluator for client SDKs) evaluates them with no big segment store.
+  let included = cfg.included ?? [], excluded = cfg.excluded ?? [];
+  let includedContexts = cfg.includedContexts ?? [], excludedContexts = cfg.excludedContexts ?? [];
+  if (big && (big.included.size || big.excluded.size)) {
+    if (big.contextKind === 'user') {
+      included = [...included, ...big.included];
+      excluded = [...excluded, ...big.excluded];
+    } else {
+      if (big.included.size) includedContexts = [...includedContexts, { contextKind: big.contextKind, values: [...big.included] }];
+      if (big.excluded.size) excludedContexts = [...excludedContexts, { contextKind: big.contextKind, values: [...big.excluded] }];
+    }
+  }
   return {
     key,
     version,
-    included: cfg.included ?? [],
-    excluded: cfg.excluded ?? [],
-    includedContexts: cfg.includedContexts ?? [],
-    excludedContexts: cfg.excludedContexts ?? [],
+    included,
+    excluded,
+    includedContexts,
+    excludedContexts,
     rules: (cfg.rules ?? []).map((r) => ({
       id: r.id,
       clauses: r.clauses.map((c) => ({ contextKind: c.contextKind ?? 'user', attribute: c.attribute, op: c.op, values: c.values, negate: !!c.negate })),
