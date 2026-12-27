@@ -4,15 +4,27 @@
   "main": "src/worker.ts",
   "compatibility_date": "2026-12-01",
   "compatibility_flags": ["nodejs_compat", "enable_request_signal"],
+  "assets": {
+    "directory": "./dashboard/dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    // SDK and API paths go to the Worker; everything else is the dashboard.
+    "run_worker_first": [
+      "/api/*", "/status", "/all", "/flags", "/bulk", "/diagnostic", "/sdk/*",
+      "/meval", "/meval/*", "/mping", "/msdk/*", "/mobile", "/mobile/*",
+      "/eval/*", "/ping/*", "/events/*", "/a/*"
+    ]
+  },
+  "d1_databases": [
+    { "binding": "DB", "database_name": "flagwire", "migrations_dir": "migrations" }
+  ],
+  "kv_namespaces": [{ "binding": "FLAGS_KV" }],
   "durable_objects": {
     "bindings": [{ "name": "ENV_HUB", "class_name": "EnvHub" }]
   },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["EnvHub"] }],
   "vars": {
-    // Phase 0 only: one environment with a fixed SDK key. Phase 1 replaces this with keys stored in D1.
-    "SPIKE_ENV_ID": "spike",
-    "SPIKE_SDK_KEY": "sdk-spike-0000",
-    // Phase 0 only: enables POST /debug/* routes. Must be "false" on any real deploy.
-    "DEBUG_ROUTES": "true"
-  }
+    "EVENTS_MODE": "summary"
+  },
+  "observability": { "enabled": true }
 }

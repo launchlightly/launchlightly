@@ -1,5 +1,5 @@
 import { EdgeFeatureStore, init } from '@launchdarkly/js-server-sdk-common-edge';
-import type { Payload } from './seed';
+import type { Payload } from './hub';
 
 // Client-side and mobile endpoints need the server to evaluate flags for a context.
 // Rather than re-implement the rules, run LaunchDarkly's own open-source evaluator
