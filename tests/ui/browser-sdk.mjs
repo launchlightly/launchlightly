@@ -25,10 +25,11 @@ const toggle = (flag, on) => fetch(`${S.base}/api/v2/flags/${S.project}/${flag}/
 await toggle('spike-flag', false);
 const browser = await chromium.launch();
 const page = await browser.newPage();
-await page.route('http://app.flagwire.test/**', (route) => route.fulfill({
+// A page on another origin (different host and port) so the SDK's requests are cross-origin.
+await page.route('http://localhost:9999/**', (route) => route.fulfill({
   contentType: 'text/html', body: `<!doctype html><html><body><script>${sdkJs}</script></body></html>`,
 }));
-await page.goto('http://app.flagwire.test/');
+await page.goto('http://localhost:9999/');
 
 try {
   const init = await page.evaluate(async ({ id, base }) => {

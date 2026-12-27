@@ -25,6 +25,8 @@ export const cors: MiddlewareHandler<{ Bindings: Env }> = async (c, next) => {
     'Access-Control-Max-Age': '300',
     Vary: 'Origin',
   };
+  // Chrome asks before a public page calls a server on a private network (e.g. self-hosted on a LAN).
+  if (c.req.header('Access-Control-Request-Private-Network') === 'true') headers['Access-Control-Allow-Private-Network'] = 'true';
   if (c.req.method === 'OPTIONS') return c.body(null, 204, headers);
   await next();
   for (const [k, v] of Object.entries(headers)) c.res.headers.set(k, v);
@@ -154,7 +156,7 @@ export function registerClientRoutes(app: Hono<{ Bindings: Env }>) {
   app.on('REPORT', '/eval/:envId', (c) => stream(c, 'client'));
   app.get('/ping/:envId', (c) => ping(c, 'client'));
   for (const p of ['/sdk/evalx/:envId/contexts/:ctx', '/sdk/evalx/:envId/users/:ctx']) app.get(p, (c) => evaluate(c, 'client'));
-  for (const p of ['/sdk/evalx/:envId/contexts', '/sdk/evalx/:envId/users']) app.on('REPORT', p, (c) => evaluate(c, 'client'));
+  for (const p of ['/sdk/evalx/:envId/context', '/sdk/evalx/:envId/contexts', '/sdk/evalx/:envId/user', '/sdk/evalx/:envId/users']) app.on('REPORT', p, (c) => evaluate(c, 'client'));
   app.get('/sdk/goals/:envId', async (c) => {
     const envId = await envFor(c, 'client');
     if (envId instanceof Response) return envId;
