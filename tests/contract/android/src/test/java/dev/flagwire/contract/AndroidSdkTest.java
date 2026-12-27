@@ -20,7 +20,6 @@ import java.net.URI;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
-import java.nio.file.Path;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.Robolectric;
@@ -32,7 +31,7 @@ import org.robolectric.annotation.Config;
 @Config(sdk = 34)
 public class AndroidSdkTest {
   private static LDValue state() throws Exception {
-    return LDValue.parse(Files.readString(Path.of(System.getProperty("flagwire.state"))));
+    return LDValue.parse(new String(Files.readAllBytes(new java.io.File(System.getProperty("flagwire.state")).toPath()), StandardCharsets.UTF_8));
   }
 
   private static void api(LDValue s, String method, String path, String json) throws Exception {
@@ -88,7 +87,7 @@ public class AndroidSdkTest {
       for (int i = 0; i < 50 && !"list".equals(v); i++) { v = client.stringVariation("home-layout", "fallback"); Thread.sleep(100); }
       assertEquals("the change reaches the app", "list", v);
 
-      client.trackNumeric("android-checkout", LDValue.of(1), 12.5);
+      client.trackMetric("android-checkout", LDValue.of(1), 12.5);
       client.flush();
       Thread.sleep(1500);
     } finally {
