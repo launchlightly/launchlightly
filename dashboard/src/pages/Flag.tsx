@@ -3,6 +3,8 @@ import { ago, api, Clause, EnvConfig, Flag, FlagSummary, fmtValue, newRuleId, OP
 import { canWrite, go, PageProps } from '../nav';
 import { ListInput, Modal, Switch, useAsync, useToast, VarBadge } from '../ui';
 import { AuditList } from './Audit';
+import { FlagInsights } from './Insights';
+import { Schedule } from './Schedule';
 
 const clone = <T,>(v: T): T => JSON.parse(JSON.stringify(v));
 const strip = (c: EnvConfig) => { const { _version, lastModified, ...rest } = c as any; return rest as EnvConfig; };
@@ -331,7 +333,7 @@ export function FlagPage({ project, envKey, setEnvKey, user, params }: PageProps
   const flag = useAsync(() => api<Flag>(`/flags/${project.key}/${flagKey}`), [project.key, flagKey]);
   const all = useAsync(() => api<{ items: FlagSummary[] }>(`/flags/${project.key}`), [project.key]);
   const segs = useAsync(() => api<{ items: { key: string }[] }>(`/segments/${project.key}/${envKey}`).catch(() => ({ items: [] })), [project.key, envKey]);
-  const [tab, setTab] = useState<'targeting' | 'settings' | 'history'>('targeting');
+  const [tab, setTab] = useState<'targeting' | 'insights' | 'settings' | 'history'>('targeting');
   const readOnly = !canWrite(user);
   const segments = useMemo(() => segs.data?.items.map((s) => s.key) ?? [], [segs.data]);
 
@@ -349,7 +351,7 @@ export function FlagPage({ project, envKey, setEnvKey, user, params }: PageProps
         </div>
       </div>
       <div className="tabs" role="tablist">
-        {(['targeting', 'settings', 'history'] as const).map((t) => <button key={t} role="tab" aria-selected={tab === t} className={tab === t ? 'active' : ''} onClick={() => setTab(t)}>{t[0].toUpperCase() + t.slice(1)}</button>)}
+        {(['targeting', 'insights', 'settings', 'history'] as const).map((t) => <button key={t} role="tab" aria-selected={tab === t} className={tab === t ? 'active' : ''} onClick={() => setTab(t)}>{t[0].toUpperCase() + t.slice(1)}</button>)}
       </div>
       {tab === 'targeting' && (
         <>
@@ -363,8 +365,10 @@ export function FlagPage({ project, envKey, setEnvKey, user, params }: PageProps
           </div>
           {f.environments[envKey] && <Targeting key={envKey} flag={f} envKey={envKey} project={project.key} readOnly={readOnly || f.archived}
             allFlags={all.data?.items ?? []} segments={segments} onSaved={flag.reload} />}
+          {f.environments[envKey] && !f.archived && <div style={{ marginTop: 12 }}><Schedule project={project.key} envKey={envKey} flagKey={f.key} readOnly={readOnly} /></div>}
         </>
       )}
+      {tab === 'insights' && <FlagInsights project={project.key} envKey={envKey} flagKey={f.key} variations={f.variations} />}
       {tab === 'settings' && <Settings flag={f} project={project.key} readOnly={readOnly} isAdmin={user.role === 'admin'} onSaved={flag.reload}
         envNames={project.environments.map((e) => e.key)} />}
       {tab === 'history' && <AuditList project={project.key} filter={{ kind: 'flag', key: f.key }} />}

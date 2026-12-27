@@ -19,7 +19,11 @@ Self-hosted feature flags on Cloudflare Workers that work with LaunchDarkly's op
 | Browser SDKs (client-side ID) | `/sdk/evalx/{env}`, `/eval/{env}` streams, `/ping`, goals, event posts and image beacons, CORS, secure mode. Checked with the Node.js client-side SDK; CI also runs the official browser SDK in Chromium |
 | Mobile SDKs (mobile key) | `/msdk/evalx`, `/meval` and `/mping` streams, event posts. Checked at the protocol level only; not yet run with a real Android, iOS or Flutter app |
 | Segments | Rule-based and list-based segments with a dashboard page; segment changes re-evaluate open client streams |
-| Events | Accepted and dropped (insights come in a later phase) |
+| Insights | Evaluation counts per flag and variation from SDK summary events, custom event counts, connected SDKs from diagnostic events, a contexts browser and a live events view (the last two need `EVENTS_MODE=full`) |
+| REST API | `/api/v2` with API access tokens, JSON Patch and a subset of LaunchDarkly's semantic patch instructions |
+| Team | Members with admin, writer and reader roles; added by an admin with a one-time password (no email is sent) |
+| Scheduled changes | Turn a flag on or off at a set time, run by the environment's Durable Object alarm |
+| Import | Copy a project (environments, flags, segments) from LaunchDarkly with a read-only access token; big segments are skipped |
 
 ## Deploy
 
@@ -119,6 +123,7 @@ python tests/contract/python/run.py
 (cd tests/contract/java && mvn -q compile exec:java)
 (cd tests/contract/dotnet && dotnet run)
 npm run test:client  # browser and mobile endpoints, secure mode, CORS
+npm run test:platform  # REST API, roles, schedules, insights, importer (needs EVENTS_MODE=full)
 ```
 
 CI runs all of them plus a browser smoke test of the dashboard and uploads its screenshots.
@@ -130,3 +135,22 @@ The project license is not chosen yet. Flagwire depends on LaunchDarkly's SDK pa
 ## Secure mode
 
 Turn it on per environment in **Environments**. Browser SDKs must then send `hash`, the HMAC-SHA256 of the context's canonical key with the SDK key, which your server computes with the SDK's `secureModeHash()`. Flagwire keeps an encrypted copy of each SDK key (sealed with a key derived from `SESSION_SECRET`) so it can check the hash. If you change `SESSION_SECRET`, rotate the SDK keys of environments that use secure mode.
+
+## REST API
+
+Create a token under **Team and API**, then send it as the `Authorization` header. Paths and shapes follow LaunchDarkly's REST API v2 where Flagwire has the same feature; they are not identical, so check before pointing existing tooling at it.
+
+| Method | Path | What |
+| --- | --- | --- |
+| GET, POST | `/api/v2/projects` | List or create projects |
+| POST, PATCH, DELETE | `/api/v2/projects/{p}/environments[/{e}]` | Environments; `.../apiKey` and `.../mobileKey` rotate keys |
+| GET, POST | `/api/v2/flags/{p}` | List or create flags |
+| GET, PATCH, DELETE | `/api/v2/flags/{p}/{f}` | PATCH takes plain settings, JSON Patch (`[ops]` or `{ patch, comment }`) or semantic patch (`Content-Type: application/json; domain-model=launchdarkly.semanticpatch`) |
+| PUT | `/api/v2/flags/{p}/{f}/environments/{e}` | Replace one environment's targeting (`{ config, version, comment }`) |
+| GET, POST, DELETE | `/api/v2/flags/{p}/{f}/environments/{e}/scheduled[/{id}]` | Scheduled changes |
+| GET, PUT, DELETE | `/api/v2/segments/{p}/{e}[/{s}]` | Segments |
+| GET | `/api/v2/auditlog` | Audit log (`project`, `env`, `kind`, `key`, `before`, `limit`) |
+| GET | `/api/v2/insights/{p}/{e}/flags[/{f}]`, `/api/v2/contexts/{p}/{e}`, `/api/v2/sdks/{p}/{e}` | Insights |
+| POST | `/api/v2/import/launchdarkly` | Import a project from LaunchDarkly |
+
+Semantic patch instructions: `turnFlagOn`, `turnFlagOff`, `addTargets`, `removeTargets`, `replaceTargets`, `addRule`, `removeRule`, `replaceRules`, `updateRuleVariationOrRollout`, `updateRuleDescription`, `reorderRules`, `updateFallthroughVariationOrRollout`, `updateOffVariation`, `addPrerequisite`, `updatePrerequisite`, `removePrerequisite`, `replacePrerequisites`, `updateName`, `updateDescription`, `addTags`, `removeTags`, `markTemporary`, `markPermanent`, `archiveFlag`, `restoreFlag`. Variations are referenced by index (`"variation": 0`) rather than by variation id.

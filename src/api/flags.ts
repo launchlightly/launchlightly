@@ -3,6 +3,7 @@ import { newId, now } from '../crypto';
 import { defaultEnvConfig, FlagEnvConfig, FlagKind, validateVariations, ValidationError, Variation } from '../compile';
 import { hubFor } from '../sdk/stream';
 import { actorOf, allowed, apiError, AppEnv, auditStmt, body, C, envByKey, KEY_RE, projectByKey } from './util';
+import { applyJsonPatch, ENV_INSTRUCTIONS, FLAG_INSTRUCTIONS, Instruction, PatchOp } from '../semantic';
 
 const KINDS: FlagKind[] = ['boolean', 'string', 'number', 'json'];
 
@@ -46,6 +47,107 @@ function maxVariationUsed(cfg: FlagEnvConfig): number {
   cfg.rules.forEach(serve);
   cfg.targets.forEach((t) => (m = Math.max(m, t.variation)));
   return m;
+}
+
+/** Applies project-level settings. Returns the new row, or an error response. */
+async function updateSettings(c: C, p: any, f: any, b: any, comment: string): Promise<any | Response> {
+  const next: any = { ...f };
+  if (typeof b.name === 'string') next.name = b.name || f.key;
+  if (typeof b.description === 'string') next.description = b.description;
+  if (Array.isArray(b.tags)) next.tags = JSON.stringify(b.tags.map(String));
+  if (typeof b.temporary === 'boolean') next.temporary = b.temporary ? 1 : 0;
+  if (b.clientSideAvailability) next.client_side = JSON.stringify({
+    usingEnvironmentId: !!b.clientSideAvailability.usingEnvironmentId, usingMobileKey: !!b.clientSideAvailability.usingMobileKey,
+  });
+  if (Array.isArray(b.variations)) {
+    try { validateVariations(f.kind, b.variations); } catch (e) {
+      if (e instanceof ValidationError) return apiError(c, 400, e.message);
+      throw e;
+    }
+    if (b.variations.length < JSON.parse(f.variations).length) {
+      const used = await c.env.DB.prepare('SELECT config FROM flag_envs WHERE flag_id = ?').bind(f.id).all<any>();
+      const max = Math.max(...used.results.map((u) => maxVariationUsed(JSON.parse(u.config))));
+      if (max >= b.variations.length) return apiError(c, 400, `Variation ${max + 1} is still served by an environment's targeting`);
+    }
+    next.variations = JSON.stringify(b.variations);
+  }
+  const archiveChange = typeof b.archived === 'boolean' && (b.archived ? 1 : 0) !== f.archived;
+  if (archiveChange) next.archived = b.archived ? 1 : 0;
+  const changed = ['name', 'description', 'tags', 'temporary', 'client_side', 'variations', 'archived'].some((k) => next[k] !== f[k]);
+  if (!changed) return f;
+  next.updated_at = now();
+  await c.env.DB.batch([
+    c.env.DB.prepare('UPDATE flags SET name = ?, description = ?, tags = ?, temporary = ?, client_side = ?, variations = ?, archived = ?, updated_at = ? WHERE id = ?')
+      .bind(next.name, next.description, next.tags, next.temporary, next.client_side, next.variations, next.archived, next.updated_at, f.id),
+    auditStmt(c.env, actorOf(c), p.id, null, 'flag', f.key, archiveChange ? (next.archived ? 'archive' : 'restore') : 'update-settings', comment, flagJson(f), flagJson(next)),
+  ]);
+  if (next.variations !== f.variations || next.client_side !== f.client_side || archiveChange) await refreshAllEnvs(c, p.id, f.key);
+  return next;
+}
+
+async function fullFlag(c: C, f: any) {
+  const fes = await c.env.DB.prepare(`SELECT e.key AS env_key, fe.config, fe.version, fe.updated_at
+    FROM flag_envs fe JOIN environments e ON e.id = fe.env_id WHERE fe.flag_id = ? ORDER BY e.sort_order`).bind(f.id).all<any>();
+  const environments: Record<string, any> = {};
+  for (const x of fes.results) environments[x.env_key] = { ...JSON.parse(x.config), _version: x.version, lastModified: x.updated_at };
+  return { ...flagJson(f), environments };
+}
+
+async function semanticPatch(c: C, p: any, f: any, b: any) {
+  const instructions: Instruction[] = Array.isArray(b.instructions) ? b.instructions : [];
+  if (!instructions.length) return apiError(c, 400, 'Send { instructions: [...] }');
+  const flagLevel = instructions.filter((i) => (FLAG_INSTRUCTIONS as readonly string[]).includes(i.kind));
+  const envLevel = instructions.filter((i) => !(FLAG_INSTRUCTIONS as readonly string[]).includes(i.kind));
+  const unknown = envLevel.find((i) => !(ENV_INSTRUCTIONS as readonly string[]).includes(i.kind));
+  if (unknown) return apiError(c, 400, `Unsupported instruction: ${unknown.kind}`);
+  let row = f;
+  if (flagLevel.length) {
+    const s: any = {};
+    const tags: string[] = JSON.parse(f.tags);
+    for (const i of flagLevel) {
+      if (i.kind === 'updateName') s.name = String(i.value ?? '');
+      if (i.kind === 'updateDescription') s.description = String(i.value ?? '');
+      if (i.kind === 'addTags') s.tags = Array.from(new Set([...(s.tags ?? tags), ...(i.values ?? [])]));
+      if (i.kind === 'removeTags') s.tags = (s.tags ?? tags).filter((t: string) => !(i.values ?? []).includes(t));
+      if (i.kind === 'markTemporary') s.temporary = true;
+      if (i.kind === 'markPermanent') s.temporary = false;
+      if (i.kind === 'archiveFlag') s.archived = true;
+      if (i.kind === 'restoreFlag') s.archived = false;
+    }
+    const res = await updateSettings(c, p, f, s, b.comment ?? '');
+    if (res instanceof Response) return res;
+    row = res;
+  }
+  if (envLevel.length) {
+    if (!b.environmentKey) return apiError(c, 400, 'environmentKey is required for targeting instructions');
+    const e = await envByKey(c.env, p.id, b.environmentKey);
+    if (!e) return apiError(c, 404, 'Environment not found');
+    const res = await hubFor(c.env, e.id).applyInstructions(e.id, f.key, envLevel, null, actorOf(c), b.comment ?? '');
+    if (!res.ok) return apiError(c, (res as any).status, (res as any).error);
+  }
+  return c.json(await fullFlag(c, row));
+}
+
+async function jsonPatch(c: C, p: any, f: any, ops: PatchOp[], comment: string) {
+  const current = await fullFlag(c, f);
+  const strip = (cfg: any) => { const { _version, lastModified, ...rest } = cfg; return rest; };
+  const doc = { ...current, environments: Object.fromEntries(Object.entries(current.environments).map(([k, v]) => [k, strip(v)])) };
+  let next: any;
+  try { next = applyJsonPatch(doc, ops); } catch (e) {
+    if (e instanceof ValidationError) return apiError(c, 400, e.message);
+    throw e;
+  }
+  for (const k of ['key', 'kind', 'creationDate', 'updatedAt']) if (JSON.stringify(next[k]) !== JSON.stringify((doc as any)[k])) return apiError(c, 400, `${k} cannot be changed`);
+  if (Object.keys(next.environments ?? {}).sort().join() !== Object.keys(doc.environments).sort().join()) return apiError(c, 400, 'Environments cannot be added or removed here');
+  const res = await updateSettings(c, p, f, next, comment);
+  if (res instanceof Response) return res;
+  for (const [envKey, cfg] of Object.entries<any>(next.environments)) {
+    if (JSON.stringify(cfg) === JSON.stringify(doc.environments[envKey])) continue;
+    const e = await envByKey(c.env, p.id, envKey);
+    const r = await hubFor(c.env, e.id).updateFlagEnv(e.id, f.key, cfg, current.environments[envKey]._version, actorOf(c), comment, 'json-patch');
+    if (!r.ok) return apiError(c, (r as any).status, `${envKey}: ${(r as any).error}`);
+  }
+  return c.json(await fullFlag(c, res));
 }
 
 export function registerFlagRoutes(app: Hono<AppEnv>) {
@@ -121,42 +223,22 @@ export function registerFlagRoutes(app: Hono<AppEnv>) {
     return c.json({ ...flagJson(r.f), environments });
   });
 
-  // Project-level settings: name, description, tags, variations, client-side availability.
+  // PATCH a flag. Three body styles, as in LaunchDarkly's REST API:
+  // - semantic patch: Content-Type "application/json; domain-model=launchdarkly.semanticpatch",
+  //   { environmentKey?, instructions: [...], comment? }
+  // - JSON Patch: [ops] or { patch: [ops], comment? } against the document GET returns
+  // - plain settings: { name?, description?, tags?, temporary?, variations?, clientSideAvailability? }
   app.patch('/api/v2/flags/:p/:f', async (c) => {
     if (!allowed(c as C, 'writer')) return apiError(c as C, 403, 'Readers cannot change flags');
     const r = await loadFlag(c as C);
     if (r.error) return r.error;
-    const { p, f } = r;
-    const b = await body<any>(c as C);
-    if (!b) return apiError(c as C, 400, 'Send JSON');
-    const next: any = { ...f };
-    if (typeof b.name === 'string') next.name = b.name || f.key;
-    if (typeof b.description === 'string') next.description = b.description;
-    if (Array.isArray(b.tags)) next.tags = JSON.stringify(b.tags.map(String));
-    if (typeof b.temporary === 'boolean') next.temporary = b.temporary ? 1 : 0;
-    if (b.clientSideAvailability) next.client_side = JSON.stringify({
-      usingEnvironmentId: !!b.clientSideAvailability.usingEnvironmentId, usingMobileKey: !!b.clientSideAvailability.usingMobileKey,
-    });
-    if (Array.isArray(b.variations)) {
-      try { validateVariations(f.kind, b.variations); } catch (e) {
-        if (e instanceof ValidationError) return apiError(c as C, 400, e.message);
-        throw e;
-      }
-      if (b.variations.length < JSON.parse(f.variations).length) {
-        const used = await c.env.DB.prepare('SELECT config FROM flag_envs WHERE flag_id = ?').bind(f.id).all<any>();
-        const max = Math.max(...used.results.map((u) => maxVariationUsed(JSON.parse(u.config))));
-        if (max >= b.variations.length) return apiError(c as C, 400, `Variation ${max + 1} is still served by an environment's targeting`);
-      }
-      next.variations = JSON.stringify(b.variations);
-    }
-    next.updated_at = now();
-    await c.env.DB.batch([
-      c.env.DB.prepare('UPDATE flags SET name = ?, description = ?, tags = ?, temporary = ?, client_side = ?, variations = ?, updated_at = ? WHERE id = ?')
-        .bind(next.name, next.description, next.tags, next.temporary, next.client_side, next.variations, next.updated_at, f.id),
-      auditStmt(c.env, actorOf(c as C), p.id, null, 'flag', f.key, 'update-settings', b.comment ?? '', flagJson(f), flagJson(next)),
-    ]);
-    if (next.variations !== f.variations || next.client_side !== f.client_side) await refreshAllEnvs(c as C, p.id, f.key);
-    return c.json(flagJson(next));
+    const raw = await body<any>(c as C);
+    if (!raw) return apiError(c as C, 400, 'Send JSON');
+    const ct = c.req.header('Content-Type') ?? '';
+    if (ct.includes('semanticpatch')) return semanticPatch(c as C, r.p, r.f, raw);
+    if (Array.isArray(raw) || Array.isArray(raw.patch)) return jsonPatch(c as C, r.p, r.f, Array.isArray(raw) ? raw : raw.patch, raw.comment ?? '');
+    const res = await updateSettings(c as C, r.p, r.f, raw, raw.comment ?? '');
+    return res instanceof Response ? res : c.json(flagJson(res));
   });
 
   // Replace one environment's targeting. `version` must match what the editor loaded.
@@ -240,6 +322,50 @@ export function registerFlagRoutes(app: Hono<AppEnv>) {
       auditStmt(c.env, actorOf(c as C), r.p.id, null, 'flag', r.f.key, 'delete', '', flagJson(r.f), null),
     ]);
     await refreshAllEnvs(c as C, r.p.id, r.f.key);
+    return c.body(null, 204);
+  });
+
+  // ---- scheduled changes (applied by the environment hub's alarm) ----
+  app.get('/api/v2/flags/:p/:f/environments/:e/scheduled', async (c) => {
+    const r = await loadFlag(c as C);
+    if (r.error) return r.error;
+    const e = await envByKey(c.env, r.p.id, c.req.param('e')!);
+    if (!e) return apiError(c as C, 404, 'Environment not found');
+    const rows = await c.env.DB.prepare('SELECT * FROM scheduled_changes WHERE env_id = ? AND flag_key = ? ORDER BY execute_at DESC LIMIT 50').bind(e.id, r.f.key).all<any>();
+    return c.json({ items: rows.results.map((x) => ({ _id: x.id, executionDate: x.execute_at, instructions: JSON.parse(x.instructions), comment: x.comment, createdBy: x.created_by, status: x.status, result: x.result })) });
+  });
+
+  app.post('/api/v2/flags/:p/:f/environments/:e/scheduled', async (c) => {
+    if (!allowed(c as C, 'writer')) return apiError(c as C, 403, 'Readers cannot schedule changes');
+    const r = await loadFlag(c as C);
+    if (r.error) return r.error;
+    const e = await envByKey(c.env, r.p.id, c.req.param('e')!);
+    if (!e) return apiError(c as C, 404, 'Environment not found');
+    const b = await body<{ executionDate: number; instructions: Instruction[]; comment?: string }>(c as C);
+    if (!b || !Number.isFinite(b.executionDate) || b.executionDate < Date.now() - 60_000) return apiError(c as C, 400, 'executionDate must be a future time in milliseconds');
+    if (!Array.isArray(b.instructions) || !b.instructions.length || b.instructions.some((i) => !(ENV_INSTRUCTIONS as readonly string[]).includes(i.kind))) {
+      return apiError(c as C, 400, `instructions must use: ${ENV_INSTRUCTIONS.join(', ')}`);
+    }
+    const id = newId();
+    await c.env.DB.batch([
+      c.env.DB.prepare('INSERT INTO scheduled_changes (id, env_id, flag_key, execute_at, instructions, comment, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+        .bind(id, e.id, r.f.key, b.executionDate, JSON.stringify(b.instructions), b.comment ?? '', actorOf(c as C).name, now()),
+      auditStmt(c.env, actorOf(c as C), r.p.id, e.id, 'flag', r.f.key, 'schedule', b.comment ?? '', undefined, { executionDate: b.executionDate, instructions: b.instructions }),
+    ]);
+    await hubFor(c.env, e.id).scheduleChanged(e.id);
+    return c.json({ _id: id, executionDate: b.executionDate, instructions: b.instructions, status: 'pending' }, 201);
+  });
+
+  app.delete('/api/v2/flags/:p/:f/environments/:e/scheduled/:id', async (c) => {
+    if (!allowed(c as C, 'writer')) return apiError(c as C, 403, 'Readers cannot cancel scheduled changes');
+    const r = await loadFlag(c as C);
+    if (r.error) return r.error;
+    const e = await envByKey(c.env, r.p.id, c.req.param('e')!);
+    if (!e) return apiError(c as C, 404, 'Environment not found');
+    const res = await c.env.DB.prepare("DELETE FROM scheduled_changes WHERE id = ? AND env_id = ? AND status = 'pending'").bind(c.req.param('id'), e.id).run();
+    if (!res.meta.changes) return apiError(c as C, 404, 'No pending change with that id');
+    await auditStmt(c.env, actorOf(c as C), r.p.id, e.id, 'flag', r.f.key, 'cancel-schedule', '', undefined, undefined).run();
+    await hubFor(c.env, e.id).scheduleChanged(e.id);
     return c.body(null, 204);
   });
 }

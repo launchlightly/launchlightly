@@ -5,6 +5,7 @@ import {
   validateEnvConfig, validateSegmentConfig, ValidationError,
 } from './compile';
 import { now } from './crypto';
+import { applyEnvInstructions, Instruction } from './semantic';
 
 // One EnvHub per environment (addressed by idFromName(envId)). It is the only writer of
 // that environment's flag targeting and segments, so versions only ever rise. It keeps
@@ -138,7 +139,28 @@ export class EnvHub extends DurableObject<Env> {
 
   async updateFlagEnv(envId: string, flagKey: string, cfg: FlagEnvConfig, expectedVersion: number | null,
     actor: Actor, comment: string, action = 'update'): Promise<HubResult<{ version: number; config: FlagEnvConfig }>> {
+    return this.serial(() => this.doUpdateFlagEnv(envId, flagKey, cfg, expectedVersion, actor, comment, action));
+  }
+
+  /** Applies semantic-patch instructions to one flag's targeting here, atomically. */
+  async applyInstructions(envId: string, flagKey: string, instructions: Instruction[], expectedVersion: number | null,
+    actor: Actor, comment: string): Promise<HubResult<{ version: number; config: FlagEnvConfig }>> {
     return this.serial(async () => {
+      if (!(await this.load(envId))) return fail(404, 'Environment not found');
+      const f = this.flags.get(flagKey);
+      if (!f) return fail(404, 'Flag not found');
+      let cfg: FlagEnvConfig;
+      try { cfg = applyEnvInstructions(f.cfg, instructions); } catch (e) {
+        if (e instanceof ValidationError) return fail(400, e.message);
+        throw e;
+      }
+      return this.doUpdateFlagEnv(envId, flagKey, cfg, expectedVersion, actor, comment, 'semantic-patch');
+    });
+  }
+
+  private async doUpdateFlagEnv(envId: string, flagKey: string, cfg: FlagEnvConfig, expectedVersion: number | null,
+    actor: Actor, comment: string, action: string): Promise<HubResult<{ version: number; config: FlagEnvConfig }>> {
+    {
       if (!(await this.load(envId))) return fail(404, 'Environment not found');
       const f = this.flags.get(flagKey);
       if (!f) return fail(404, 'Flag not found');
@@ -173,7 +195,7 @@ export class EnvHub extends DurableObject<Env> {
       f.version = version;
       if (!f.archived) await this.publish({ event: 'patch', data: { path: `/flags/${flagKey}`, data: this.sdkFlag(f) } });
       return { ok: true, value: { version, config: cfg } };
-    });
+    }
   }
 
   /** Re-reads one flag from D1 after a project-level change (create, settings, archive, delete). */
@@ -289,6 +311,44 @@ export class EnvHub extends DurableObject<Env> {
     this.flags.clear();
     this.segments.clear();
     await this.ctx.storage.deleteAll();
+  }
+
+  // ---- live events (kept in memory while the dashboard's live view is open) ----
+  private live: { seq: number; at: number; event: unknown }[] = [];
+  private liveSeq = 0;
+
+  async pushLive(events: unknown[]): Promise<void> {
+    for (const event of events) this.live.push({ seq: ++this.liveSeq, at: now(), event });
+    if (this.live.length > 300) this.live.splice(0, this.live.length - 300);
+  }
+
+  async liveEvents(since: number): Promise<{ seq: number; items: { seq: number; at: number; event: unknown }[] }> {
+    return { seq: this.liveSeq, items: this.live.filter((e) => e.seq > since) };
+  }
+
+  // ---- scheduled changes ----
+
+  /** Points the alarm at the next pending scheduled change for this environment. */
+  async scheduleChanged(envId: string): Promise<void> {
+    if (!(await this.load(envId))) return;
+    const next = await this.env.DB.prepare("SELECT MIN(execute_at) AS at FROM scheduled_changes WHERE env_id = ? AND status = 'pending'")
+      .bind(envId).first<{ at: number | null }>();
+    if (next?.at) await this.ctx.storage.setAlarm(Math.max(next.at, now()));
+    else await this.ctx.storage.deleteAlarm();
+  }
+
+  async alarm(): Promise<void> {
+    const envId = await this.ctx.storage.get<string>('envId');
+    if (!envId || !(await this.load(envId))) return;
+    const due = await this.env.DB.prepare("SELECT * FROM scheduled_changes WHERE env_id = ? AND status = 'pending' AND execute_at <= ? ORDER BY execute_at")
+      .bind(envId, now()).all<any>();
+    for (const ch of due.results) {
+      const res = await this.applyInstructions(envId, ch.flag_key, JSON.parse(ch.instructions), null,
+        { id: null, name: `Scheduled change by ${ch.created_by}` }, ch.comment || 'Scheduled change');
+      await this.env.DB.prepare('UPDATE scheduled_changes SET status = ?, result = ? WHERE id = ?')
+        .bind(res.ok ? 'done' : 'failed', res.ok ? null : (res as any).error, ch.id).run();
+    }
+    await this.scheduleChanged(envId);
   }
 
   // ---- streams ----

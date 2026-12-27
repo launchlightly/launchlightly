@@ -27,7 +27,7 @@ jobs:
       - run: npm run build
       - name: Start Flagwire locally
         run: |
-          printf 'SESSION_SECRET=ci-session-secret-0123456789abcdef\nADMIN_BOOTSTRAP_TOKEN=local-bootstrap-token\n' > .dev.vars
+          printf 'SESSION_SECRET=ci-session-secret-0123456789abcdef\nADMIN_BOOTSTRAP_TOKEN=local-bootstrap-token\nEVENTS_MODE=full\n' > .dev.vars
           npx wrangler d1 migrations apply DB --local
           npx wrangler dev --port 8787 --ip 127.0.0.1 > wrangler.log 2>&1 &
           for i in $(seq 1 60); do curl -sf http://127.0.0.1:8787/status && exit 0; sleep 2; done
@@ -47,12 +47,14 @@ jobs:
         run: dotnet run
       - name: Client-side and mobile endpoints
         run: npm run test:client
+      - name: REST API, roles, schedules, insights and importer
+        run: npm run test:platform
       - name: Browser SDK and dashboard in Chromium
         run: |
           npm i --no-save playwright@1 esbuild
           npx playwright install --with-deps chromium
           node tests/ui/browser-sdk.mjs
-          node tests/ui/smoke.mjs Segments
+          node tests/ui/smoke.mjs Segments Insights "Team and API"
       - if: always()
         uses: actions/upload-artifact@v4
         with:
