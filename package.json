@@ -1,5 +1,5 @@
 {
-  "name": "flagwire",
+  "name": "launchlightly",
   "version": "0.0.1",
   "private": true,
   "description": "Self-hosted feature flag server on Cloudflare Workers that works with LaunchDarkly's open-source SDKs (phase 0 spike)",
@@ -8,6 +8,7 @@
   "scripts": {
     "dev": "npm run build && wrangler d1 migrations apply DB --local && wrangler dev --port 8787",
     "build": "vite build dashboard",
+    "preview:migrate": "wrangler d1 migrations apply PREVIEW_DB --remote --config wrangler.preview-migrations.jsonc",
     "deploy": "wrangler d1 migrations apply DB --remote && wrangler deploy",
     "typecheck": "tsc --noEmit -p . && tsc --noEmit -p dashboard",
     "test:setup": "node tests/contract/setup.mjs",
@@ -39,6 +40,9 @@
     "@launchdarkly/cloudflare-server-sdk": "^2.7.60",
     "@launchdarkly/js-client-sdk": "^4.14.8",
     "@launchdarkly/node-server-sdk": "^9.18.1",
+    "@mantine/core": "^9.9.2",
+    "@mantine/hooks": "^9.9.2",
+    "@mantine/notifications": "^9.9.2",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.4.0",

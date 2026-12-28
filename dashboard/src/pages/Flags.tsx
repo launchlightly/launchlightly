@@ -1,7 +1,9 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { Anchor, Badge, Button, Card, Checkbox, Group, SegmentedControl, SimpleGrid, Stack, Table, Text, TextInput, ThemeIcon } from '@mantine/core';
 import { ago, api, FlagKind, FlagSummary, fmtValue, Variation } from '../api';
 import { canWrite, go, PageProps } from '../nav';
-import { Modal, Switch, useAsync, useToast, VarBadge } from '../ui';
+import { Actions, DataTable, Dot, Empty, Modal, PageHeader, Panel, Pick, Switch, useAsync, useToast, VarBadge } from '../ui';
+import { Icon } from '../icons';
 
 function NewFlag({ project, onClose, onCreated }: { project: string; onClose: () => void; onCreated: (k: string) => void }) {
   const toast = useToast();
@@ -40,44 +42,73 @@ function NewFlag({ project, onClose, onCreated }: { project: string; onClose: ()
   };
   return (
     <Modal title="New flag" onClose={onClose} wide>
-      <form className="stack" onSubmit={submit}>
-        <div className="grid2">
-          <label className="field"><span>Name</span><input autoFocus value={name} onChange={(e) => setName(e.target.value)} required /></label>
-          <label className="field"><span>Key (what your code passes to the SDK)</span><input className="mono" value={key || autoKey} onChange={(e) => setKey(e.target.value)} required /></label>
-        </div>
-        <label className="field"><span>Description</span><input value={description} onChange={(e) => setDescription(e.target.value)} /></label>
-        <div className="grid2">
-          <label className="field"><span>Type</span>
-            <select value={kind} onChange={(e) => setKind(e.target.value as FlagKind)}>
-              <option value="boolean">Boolean (true / false)</option><option value="string">String</option>
-              <option value="number">Number</option><option value="json">JSON</option>
-            </select>
-          </label>
-          <label className="field"><span>Tags (comma separated)</span><input value={tags} onChange={(e) => setTags(e.target.value)} /></label>
-        </div>
-        {kind !== 'boolean' && (
-          <div className="stack">
-            <b>Variations</b>
-            {vars.map((v, i) => (
-              <div className="row" key={i}>
-                <VarBadge i={i} />
-                <input className="grow mono" value={v} placeholder={kind === 'json' ? '{"enabled": true}' : `Variation ${i + 1}`}
-                  onChange={(e) => setVars(vars.map((x, j) => (j === i ? e.target.value : x)))} required />
-                {vars.length > 1 && <button type="button" className="ghost" aria-label="Remove variation" onClick={() => setVars(vars.filter((_, j) => j !== i))}>✕</button>}
-              </div>
-            ))}
-            <div><button type="button" onClick={() => setVars([...vars, ''])}>Add variation</button></div>
-            <p className="muted small">New flags serve variation 1 when on and the last variation when off. Change that per environment afterwards.</p>
-          </div>
-        )}
-        <div className="row wrap">
-          <label className="row"><input type="checkbox" checked={temporary} onChange={(e) => setTemporary(e.target.checked)} /> Temporary (remove from code later)</label>
-          <label className="row"><input type="checkbox" checked={clientSide} onChange={(e) => setClientSide(e.target.checked)} /> Available to browser SDKs</label>
-          <label className="row"><input type="checkbox" checked={mobile} onChange={(e) => setMobile(e.target.checked)} /> Available to mobile SDKs</label>
-        </div>
-        <div className="modal-actions"><button type="button" onClick={onClose}>Cancel</button><button className="primary" disabled={busy}>Create flag</button></div>
+      <form onSubmit={submit}>
+        <Stack>
+          <SimpleGrid cols={{ base: 1, sm: 2 }}>
+            <TextInput label="Name" data-autofocus value={name} onChange={(e) => setName(e.target.value)} required />
+            <TextInput label="Key (what your code passes to the SDK)" className="mono" value={key || autoKey} onChange={(e) => setKey(e.target.value)} required />
+          </SimpleGrid>
+          <TextInput label="Description" value={description} onChange={(e) => setDescription(e.target.value)} />
+          <SimpleGrid cols={{ base: 1, sm: 2 }}>
+            <Pick label="Type" value={kind} onChange={(v) => setKind(v as FlagKind)} data={[
+              { value: 'boolean', label: 'Boolean (true / false)' }, { value: 'string', label: 'String' }, { value: 'number', label: 'Number' }, { value: 'json', label: 'JSON' }]} />
+            <TextInput label="Tags (comma separated)" value={tags} onChange={(e) => setTags(e.target.value)} />
+          </SimpleGrid>
+          {kind !== 'boolean' && (
+            <Stack gap="xs">
+              <Text fw={600}>Variations</Text>
+              {vars.map((v, i) => (
+                <Group key={i} wrap="nowrap">
+                  <VarBadge i={i} />
+                  <TextInput style={{ flex: 1 }} className="mono" aria-label={`Variation ${i + 1}`} value={v} placeholder={kind === 'json' ? '{"enabled": true}' : `Variation ${i + 1}`}
+                    onChange={(e) => setVars(vars.map((x, j) => (j === i ? e.target.value : x)))} required />
+                  {vars.length > 1 && <Button variant="subtle" color="gray" size="compact-sm" aria-label="Remove variation" onClick={() => setVars(vars.filter((_, j) => j !== i))}>✕</Button>}
+                </Group>
+              ))}
+              <div><Button variant="default" size="xs" onClick={() => setVars([...vars, ''])}>Add variation</Button></div>
+              <Text size="sm" c="dimmed">New flags serve variation 1 when on and the last variation when off. Change that per environment afterwards.</Text>
+            </Stack>
+          )}
+          <Group>
+            <Checkbox checked={temporary} onChange={(e) => setTemporary(e.currentTarget.checked)} label="Temporary (remove from code later)" />
+            <Checkbox checked={clientSide} onChange={(e) => setClientSide(e.currentTarget.checked)} label="Available to browser SDKs" />
+            <Checkbox checked={mobile} onChange={(e) => setMobile(e.currentTarget.checked)} label="Available to mobile SDKs" />
+          </Group>
+        </Stack>
+        <Actions><Button variant="default" onClick={onClose}>Cancel</Button><Button type="submit" loading={busy}>Create flag</Button></Actions>
       </form>
     </Modal>
+  );
+}
+
+/** Counts up to the value when it first appears or changes. */
+function CountUp({ value }: { value: number }) {
+  const [shown, setShown] = useState(0);
+  useEffect(() => {
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) { setShown(value); return; }
+    let frame = 0;
+    const start = performance.now();
+    const step = (t: number) => {
+      const p = Math.min(1, Math.max(0, (t - start) / 600));
+      setShown(Math.round(value * (1 - (1 - p) ** 3)));
+      if (p < 1) frame = requestAnimationFrame(step);
+    };
+    frame = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(frame);
+  }, [value]);
+  return <>{shown}</>;
+}
+
+function Stat({ label, value, note, icon, color }: { label: string; value: number; note: string; icon: string; color: string }) {
+  return (
+    <Card withBorder radius="lg" shadow="xs" padding="lg" className="stat">
+      <Group justify="space-between" wrap="nowrap">
+        <Text size="sm" c="dimmed">{label}</Text>
+        <ThemeIcon variant="light" color={color} size="lg" radius="md"><Icon name={icon} /></ThemeIcon>
+      </Group>
+      <Text fz={30} fw={700} lh={1.2} style={{ fontVariantNumeric: 'tabular-nums' }}><CountUp value={value} /></Text>
+      <Text size="xs" c="dimmed">{note}</Text>
+    </Card>
   );
 }
 
@@ -85,11 +116,15 @@ export function FlagsPage({ project, envKey, user }: PageProps) {
   const toast = useToast();
   const flags = useAsync(() => api<{ items: FlagSummary[] }>(`/flags/${project.key}`), [project.key]);
   const [q, setQ] = useState('');
-  const [showArchived, setShowArchived] = useState(false);
+  const [view, setView] = useState('active');
   const [creating, setCreating] = useState(false);
   const env = project.environments.find((e) => e.key === envKey);
+  const showArchived = view === 'archived';
   const list = useMemo(() => (flags.data?.items ?? []).filter((f) =>
     f.archived === showArchived && (!q || `${f.key} ${f.name} ${f.tags.join(' ')}`.toLowerCase().includes(q.toLowerCase()))), [flags.data, q, showArchived]);
+  const active = (flags.data?.items ?? []).filter((f) => !f.archived);
+  const onCount = active.filter((f) => f.environments[envKey]?.on).length;
+  const recent = active.filter((f) => Date.now() - (f.environments[envKey]?.lastModified ?? 0) < 7 * 86400_000).length;
 
   const toggle = async (f: FlagSummary, on: boolean) => {
     try {
@@ -100,40 +135,46 @@ export function FlagsPage({ project, envKey, user }: PageProps) {
   };
 
   return (
-    <div>
-      <div className="spread">
-        <div><h1>Flags</h1><div className="muted">{project.name} · <span className="dot" style={{ background: env?.color }} /> {env?.name}</div></div>
-        {canWrite(user) && <button className="primary" onClick={() => setCreating(true)}>New flag</button>}
-      </div>
-      <div className="row" style={{ margin: '16px 0' }}>
-        <input className="grow" placeholder="Search by key, name or tag" value={q} onChange={(e) => setQ(e.target.value)} />
-        <label className="row small"><input type="checkbox" checked={showArchived} onChange={(e) => setShowArchived(e.target.checked)} /> Archived</label>
-      </div>
-      <div className="card" style={{ padding: 0 }}>
-        {flags.error && <div className="empty danger-text">{flags.error}</div>}
-        {!flags.error && list.length === 0 && !flags.loading && <div className="empty">{q ? 'No flags match.' : showArchived ? 'No archived flags.' : 'No flags yet. Create one to get started.'}</div>}
+    <Stack gap="lg">
+      <PageHeader title="Flags" sub={<>{project.name} · <Dot color={env?.color} /> {env?.name}</>}
+        action={canWrite(user) && <Button onClick={() => setCreating(true)}>New flag</Button>} />
+      <SimpleGrid cols={{ base: 2, md: 4 }} className="rise">
+        <Stat label="Flags" value={active.length} note="in this project" icon="flags" color="brand" />
+        <Stat label={`On in ${env?.name}`} value={onCount} note={`${active.length - onCount} off`} icon="approvals" color="teal" />
+        <Stat label="Changed this week" value={recent} note={`in ${env?.name}`} icon="audit" color="violet" />
+        <Stat label="Temporary" value={active.filter((f) => f.temporary).length} note="remove from code later" icon="releases" color="orange" />
+      </SimpleGrid>
+      <Panel flush>
+        <Group p="md" gap="sm">
+          <TextInput style={{ flex: '1 1 240px' }} aria-label="Search flags" placeholder="Search by key, name or tag" value={q} onChange={(e) => setQ(e.target.value)} />
+          <SegmentedControl value={view} onChange={setView} transitionDuration={250} data={[{ value: 'active', label: 'Active' }, { value: 'archived', label: 'Archived' }]} />
+        </Group>
+        {flags.error && <Empty>{flags.error}</Empty>}
+        {!flags.error && list.length === 0 && <Empty loading={flags.loading}>{q ? 'No flags match.' : showArchived ? 'No archived flags.' : 'No flags yet. Create one to get started.'}</Empty>}
         {list.length > 0 && (
-          <table>
-            <thead><tr><th>Flag</th><th>Type</th><th>Targeting</th><th>Changed</th><th style={{ width: 70 }}>{env?.name}</th></tr></thead>
-            <tbody>
-              {list.map((f) => {
-                const s = f.environments[envKey];
-                return (
-                  <tr key={f.key} className="clickable" onClick={() => go(`/projects/${project.key}/flags/${f.key}`)}>
-                    <td><div style={{ fontWeight: 600 }}>{f.name}</div><div className="mono muted">{f.key}</div>
-                      <div>{f.tags.map((t) => <span className="tag" key={t}>{t}</span>)}</div></td>
-                    <td className="small">{f.kind}<div className="muted">{f.variations.slice(0, 3).map((v) => fmtValue(v.value)).join(' · ')}{f.variations.length > 3 ? ' …' : ''}</div></td>
-                    <td className="small muted">{s ? `${s.rules} rule${s.rules === 1 ? '' : 's'}, ${s.targets} target${s.targets === 1 ? '' : 's'}` : '—'}</td>
-                    <td className="small muted">{s ? ago(s.lastModified) : ''}</td>
-                    <td>{s && !f.archived && <Switch label={`Turn ${f.key} ${s.on ? 'off' : 'on'}`} on={s.on} disabled={!canWrite(user)} onChange={(v) => toggle(f, v)} />}</td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+          <DataTable head={['Flag', 'Type', 'Targeting', 'Changed', env?.name]}>
+            {list.map((f) => {
+              const s = f.environments[envKey];
+              return (
+                <Table.Tr key={f.key} className="clickable" onClick={() => go(`/projects/${project.key}/flags/${f.key}`)}>
+                  <Table.Td>
+                    <Group gap={6}><Anchor fw={600} c="var(--mantine-color-text)" href={`#/projects/${project.key}/flags/${f.key}`}>{f.name}</Anchor>
+                      {f.tags.map((t) => <Badge key={t} variant="outline" color="gray" size="sm">{t}</Badge>)}</Group>
+                    <Text size="xs" c="dimmed" className="mono">{f.key}</Text>
+                  </Table.Td>
+                  <Table.Td><Text size="sm">{f.kind}</Text><Text size="xs" c="dimmed">{f.variations.slice(0, 3).map((v) => fmtValue(v.value)).join(' · ')}{f.variations.length > 3 ? ' …' : ''}</Text></Table.Td>
+                  <Table.Td><Text size="sm" c="dimmed">{s ? `${s.rules} rule${s.rules === 1 ? '' : 's'}, ${s.targets} target${s.targets === 1 ? '' : 's'}` : '—'}</Text></Table.Td>
+                  <Table.Td><Text size="sm" c="dimmed">{s ? ago(s.lastModified) : ''}</Text></Table.Td>
+                  <Table.Td onClick={(e) => e.stopPropagation()}>{s && !f.archived && (
+                    <Group gap="xs" wrap="nowrap"><Switch label={`Turn ${f.key} ${s.on ? 'off' : 'on'}`} on={s.on} disabled={!canWrite(user)} onChange={(v) => toggle(f, v)} />
+                      <Text size="sm" fw={600} c={s.on ? 'teal' : 'dimmed'}>{s.on ? 'On' : 'Off'}</Text></Group>)}</Table.Td>
+                </Table.Tr>
+              );
+            })}
+          </DataTable>
         )}
-      </div>
+      </Panel>
       {creating && <NewFlag project={project.key} onClose={() => setCreating(false)} onCreated={(k) => { setCreating(false); go(`/projects/${project.key}/flags/${k}`); }} />}
-    </div>
+    </Stack>
   );
 }

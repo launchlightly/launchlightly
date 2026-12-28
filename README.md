@@ -1,8 +1,8 @@
-# Flagwire
+# LaunchLightly
 
-Self-hosted feature flags on Cloudflare Workers that work with LaunchDarkly's open-source SDKs. Keep the official SDKs in your apps, point their service URLs at your Worker, and manage flags in Flagwire's own dashboard.
+Self-hosted feature flags on Cloudflare Workers that work with LaunchDarkly's open-source SDKs. Keep the official SDKs in your apps, point their service URLs at your Worker, and manage flags in LaunchLightly's own dashboard.
 
-> "Flagwire" is a working name. This project is not affiliated with or endorsed by LaunchDarkly. The name LaunchDarkly is used only to say which SDKs it works with.
+> LaunchLightly was previously called Flagwire; the repository, Worker, database and `X-Flagwire-*` headers keep that name so existing deployments keep working. This project is not affiliated with or endorsed by LaunchDarkly. The name LaunchDarkly is used only to say which SDKs it works with.
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/HarshalKudale/flagwire)
 
@@ -57,7 +57,7 @@ The free Workers plan works for trying it out. For production, use Workers Paid:
 
 ## Point your SDK at it
 
-Only the URLs change. SDKs that have a Relay Proxy setting need one line, because Flagwire serves the same paths.
+Only the URLs change. SDKs that have a Relay Proxy setting need one line, because LaunchLightly serves the same paths.
 
 ```ts
 // Node.js
@@ -108,7 +108,7 @@ $client = new LDClient($sdkKey, ['base_uri' => $url, 'events_uri' => $url]);
 ```
 
 ```ts
-// Cloudflare Workers edge SDK: bind Flagwire's FLAGS_KV namespace to your Worker as LD_KV
+// Cloudflare Workers edge SDK: bind LaunchLightly's FLAGS_KV namespace to your Worker as LD_KV
 const client = init(env.CLIENT_SIDE_ID, env.LD_KV);
 ```
 
@@ -182,15 +182,15 @@ What is still missing compared with LaunchDarkly, and the order it is being buil
 
 ## Licenses
 
-The project license is not chosen yet. Flagwire depends on LaunchDarkly's SDK packages, which are Apache-2.0.
+The project license is not chosen yet. LaunchLightly depends on LaunchDarkly's SDK packages, which are Apache-2.0.
 
 ## Secure mode
 
-Turn it on per environment in **Environments**. Browser SDKs must then send `hash`, the HMAC-SHA256 of the context's canonical key with the SDK key, which your server computes with the SDK's `secureModeHash()`. Flagwire keeps an encrypted copy of each SDK key (sealed with a key derived from `SESSION_SECRET`) so it can check the hash. If you change `SESSION_SECRET`, rotate the SDK keys of environments that use secure mode.
+Turn it on per environment in **Environments**. Browser SDKs must then send `hash`, the HMAC-SHA256 of the context's canonical key with the SDK key, which your server computes with the SDK's `secureModeHash()`. LaunchLightly keeps an encrypted copy of each SDK key (sealed with a key derived from `SESSION_SECRET`) so it can check the hash. If you change `SESSION_SECRET`, rotate the SDK keys of environments that use secure mode.
 
 ## REST API
 
-Create a token under **Team and API**, then send it as the `Authorization` header. Paths and response shapes follow LaunchDarkly's REST API v2 for the features Flagwire has, so tools built on it work by changing the host:
+Create a token under **Team and API**, then send it as the `Authorization` header. Paths and response shapes follow LaunchDarkly's REST API v2 for the features LaunchLightly has, so tools built on it work by changing the host:
 
 ```hcl
 provider "launchdarkly" {
@@ -203,7 +203,7 @@ provider "launchdarkly" {
 ld-find-code-refs --accessToken $TOKEN --projKey my-project --repoName my-repo --dir . --baseUri https://flags.example.com
 ```
 
-Admins see each environment's SDK key (`apiKey`) in API responses, as in LaunchDarkly's; other roles get an empty value. The dashboard asks for Flagwire's own response shapes with the header `X-Flagwire-Shape: internal`.
+Admins see each environment's SDK key (`apiKey`) in API responses, as in LaunchDarkly's; other roles get an empty value. The dashboard asks for LaunchLightly's own response shapes with the header `X-LaunchLightly-Shape: internal`.
 
 | Method | Path | What |
 | --- | --- | --- |

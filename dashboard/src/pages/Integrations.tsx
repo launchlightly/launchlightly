@@ -1,7 +1,8 @@
+import { Button, Group, SimpleGrid, Stack, Table, Text, Textarea, TextInput } from '@mantine/core';
+import { Actions, CopyBox, DataTable, Dot, Empty, Modal, PageHeader, Panel, Pick, Pill, Switch, useAsync, useToast } from '../ui';
 import { useState } from 'react';
 import { ago, api } from '../api';
 import { PageProps } from '../nav';
-import { CopyBox, Modal, Switch, useAsync, useToast } from '../ui';
 
 interface Webhook { _id: string; name?: string; url: string; secret?: string; statements?: any[]; on: boolean; tags: string[] }
 interface Sub { _id: string; kind: string; name: string; config: Record<string, string>; statements: any[]; on: boolean; _status?: { successCount: number; errorCount: number; lastError?: string } }
@@ -22,19 +23,20 @@ function Deliveries({ path, onClose }: { path: string; onClose: () => void }) {
   const list = useAsync(() => api<{ items: Delivery[] }>(path), [path]);
   return (
     <Modal title="Recent deliveries" onClose={onClose} wide>
-      {(list.data?.items.length ?? 0) === 0 ? <div className="empty">Nothing sent yet.</div> : <table>
-        <thead><tr><th>Change</th><th>Result</th><th>Tries</th></tr></thead>
-        <tbody>{list.data!.items.map((d) => <tr key={d._id}><td>{d.title}<div className="muted small">{ago(d.createdAt)}</div></td>
-          <td><span className={`pill ${d.status === 'ok' ? 'on' : 'off'}`}>{d.status === 'ok' ? `Sent (${d.responseCode})` : d.status === 'pending' ? 'Retrying' : 'Failed'}</span>
-            {d.error && <div className="muted small">{d.error}</div>}</td><td>{d.attempts}</td></tr>)}</tbody></table>}
+      {(list.data?.items.length ?? 0) === 0 ? <Empty loading={list.loading}>Nothing sent yet.</Empty> : <DataTable min={420} head={['Change', 'Result', 'Tries']}>
+        {list.data!.items.map((d) => <Table.Tr key={d._id}><Table.Td>{d.title}<Text size="xs" c="dimmed">{ago(d.createdAt)}</Text></Table.Td>
+          <Table.Td><Pill on={d.status === 'ok'}>{d.status === 'ok' ? `Sent (${d.responseCode})` : d.status === 'pending' ? 'Retrying' : 'Failed'}</Pill>
+            {d.error && <Text size="xs" c="dimmed">{d.error}</Text>}</Table.Td><Table.Td>{d.attempts}</Table.Td></Table.Tr>)}</DataTable>}
     </Modal>
   );
 }
 
 function ConfigFields({ fields, value, onChange }: { fields: string[]; value: Record<string, string>; onChange: (v: Record<string, string>) => void }) {
-  return <>{fields.map((f) => <label key={f} className="field"><span className="mono">{f}</span>
-    <input value={value[f] ?? ''} onChange={(e) => onChange({ ...value, [f]: e.target.value })} /></label>)}</>;
+  return <>{fields.map((f) => <TextInput key={f} label={<span className="mono">{f}</span>} value={value[f] ?? ''} onChange={(e) => onChange({ ...value, [f]: e.target.value })} />)}</>;
 }
+
+const Quiet = ({ onClick, children, color = 'brand' }: { onClick: () => void; children: React.ReactNode; color?: string }) =>
+  <Button variant="subtle" color={color} size="compact-sm" onClick={onClick}>{children}</Button>;
 
 export function IntegrationsPage({ project, envKey, user }: PageProps) {
   const toast = useToast();
@@ -53,109 +55,99 @@ export function IntegrationsPage({ project, envKey, user }: PageProps) {
   const env = project.environments.find((e) => e.key === envKey);
   const run = async (fn: () => Promise<any>, ok: string, after: () => void) => { try { await fn(); toast(ok); after(); } catch (x: any) { toast(x.message, true); } };
   const parsePolicy = (text: string) => { const t = text.trim(); return t ? JSON.parse(t) : []; };
-  if (!admin) return <div className="stack"><h1>Integrations</h1><div className="empty">Only admins can manage webhooks, notifications and data export.</div></div>;
+  if (!admin) return <Stack gap="lg"><PageHeader title="Integrations" /><Panel flush><Empty>Only admins can manage webhooks, notifications and data export.</Empty></Panel></Stack>;
 
   return (
-    <div className="stack">
-      <div><h1>Integrations</h1><div className="muted">Tell other tools when something changes, and send SDK events where your team analyses them.</div></div>
+    <Stack gap="lg">
+      <PageHeader title="Integrations" sub="Tell other tools when something changes, and send SDK events where your team analyses them." />
 
-      <div className="card" style={{ padding: 0 }}>
-        <div className="spread" style={{ padding: 12 }}><div><h3>Webhooks</h3><div className="muted small">LaunchDarkly's webhook format, signed with X-LD-Signature. Failed deliveries are retried.</div></div>
-          <button className="primary" onClick={() => setHookForm({ name: '', url: '', secret: '', policy: policyFor(project.key) })}>Add webhook</button></div>
-        {(hooks.data?.items.length ?? 0) === 0 ? <div className="empty">No webhooks.</div> : <table>
-          <thead><tr><th>Webhook</th><th>Sends</th><th>On</th><th /></tr></thead>
-          <tbody>{hooks.data!.items.map((w) => <tr key={w._id}>
-            <td><b>{w.name || 'Webhook'}</b><div className="mono muted small">{w.url}</div></td>
-            <td className="small mono">{w.statements?.map((s) => s.resources?.join(', ')).join('; ') || 'Every change'}</td>
-            <td><Switch label="Webhook on" on={w.on} onChange={(v) => run(() => api(`/webhooks/${w._id}`, { method: 'PATCH', body: [{ op: 'replace', path: '/on', value: v }] }), v ? 'Webhook on' : 'Webhook off', hooks.reload)} /></td>
-            <td className="row"><button className="ghost" onClick={() => setDeliveries(`/webhooks/${w._id}/deliveries`)}>Deliveries</button>
-              <button className="ghost" onClick={() => setHookForm({ id: w._id, name: w.name ?? '', url: w.url, secret: w.secret ?? '', policy: JSON.stringify(w.statements ?? [], null, 2) })}>Edit</button>
-              <button className="ghost" onClick={() => run(() => api(`/webhooks/${w._id}`, { method: 'DELETE' }), 'Webhook deleted', hooks.reload)}>Delete</button></td>
-          </tr>)}</tbody></table>}
-      </div>
+      <Panel flush title="Webhooks" sub="LaunchDarkly's webhook format, signed with X-LD-Signature. Failed deliveries are retried."
+        action={<Button onClick={() => setHookForm({ name: '', url: '', secret: '', policy: policyFor(project.key) })}>Add webhook</Button>}>
+        {(hooks.data?.items.length ?? 0) === 0 ? <Empty loading={hooks.loading}>No webhooks.</Empty> : <DataTable head={['Webhook', 'Sends', 'On', '']}>
+          {hooks.data!.items.map((w) => <Table.Tr key={w._id}>
+            <Table.Td><b>{w.name || 'Webhook'}</b><Text size="xs" c="dimmed" className="mono">{w.url}</Text></Table.Td>
+            <Table.Td className="mono">{w.statements?.map((s) => s.resources?.join(', ')).join('; ') || 'Every change'}</Table.Td>
+            <Table.Td><Switch label="Webhook on" on={w.on} onChange={(v) => run(() => api(`/webhooks/${w._id}`, { method: 'PATCH', body: [{ op: 'replace', path: '/on', value: v }] }), v ? 'Webhook on' : 'Webhook off', hooks.reload)} /></Table.Td>
+            <Table.Td><Group gap={4} wrap="nowrap"><Quiet onClick={() => setDeliveries(`/webhooks/${w._id}/deliveries`)}>Deliveries</Quiet>
+              <Quiet onClick={() => setHookForm({ id: w._id, name: w.name ?? '', url: w.url, secret: w.secret ?? '', policy: JSON.stringify(w.statements ?? [], null, 2) })}>Edit</Quiet>
+              <Quiet color="red" onClick={() => run(() => api(`/webhooks/${w._id}`, { method: 'DELETE' }), 'Webhook deleted', hooks.reload)}>Delete</Quiet></Group></Table.Td>
+          </Table.Tr>)}</DataTable>}
+      </Panel>
 
-      <div className="card" style={{ padding: 0 }}>
-        <div className="spread" style={{ padding: 12 }}><div><h3>Notifications</h3><div className="muted small">A message in a chat or monitoring tool for each change that matches.</div></div>
-          <button onClick={() => setSubForm({ kind: 'slack', name: '', config: {}, policy: policyFor(project.key) })}>Add notification</button></div>
-        {(subs.data?.length ?? 0) === 0 ? <div className="empty">No notifications.</div> : <table>
-          <thead><tr><th>Name</th><th>Where</th><th>Sent</th><th>On</th><th /></tr></thead>
-          <tbody>{subs.data!.map((s) => <tr key={s._id}>
-            <td><b>{s.name}</b></td><td className="small">{SUB_KINDS.find(([k]) => k === s.kind)?.[1]}</td>
-            <td className="small">{s._status?.successCount ?? 0} sent{s._status?.errorCount ? `, ${s._status.errorCount} failed` : ''}</td>
-            <td><Switch label="Notification on" on={s.on} onChange={(v) => run(() => api(`/integrations/${s.kind}/${s._id}`, { method: 'PATCH', body: [{ op: 'replace', path: '/on', value: v }] }), v ? 'On' : 'Off', subs.reload)} /></td>
-            <td className="row"><button className="ghost" onClick={() => setDeliveries(`/integrations/${s.kind}/${s._id}/deliveries`)}>Deliveries</button>
-              <button className="ghost" onClick={() => run(() => api(`/integrations/${s.kind}/${s._id}`, { method: 'DELETE' }), 'Notification deleted', subs.reload)}>Delete</button></td>
-          </tr>)}</tbody></table>}
-      </div>
+      <Panel flush title="Notifications" sub="A message in a chat or monitoring tool for each change that matches."
+        action={<Button variant="default" onClick={() => setSubForm({ kind: 'slack', name: '', config: {}, policy: policyFor(project.key) })}>Add notification</Button>}>
+        {(subs.data?.length ?? 0) === 0 ? <Empty loading={subs.loading}>No notifications.</Empty> : <DataTable head={['Name', 'Where', 'Sent', 'On', '']}>
+          {subs.data!.map((s) => <Table.Tr key={s._id}>
+            <Table.Td><b>{s.name}</b></Table.Td><Table.Td>{SUB_KINDS.find(([k]) => k === s.kind)?.[1]}</Table.Td>
+            <Table.Td>{s._status?.successCount ?? 0} sent{s._status?.errorCount ? `, ${s._status.errorCount} failed` : ''}</Table.Td>
+            <Table.Td><Switch label="Notification on" on={s.on} onChange={(v) => run(() => api(`/integrations/${s.kind}/${s._id}`, { method: 'PATCH', body: [{ op: 'replace', path: '/on', value: v }] }), v ? 'On' : 'Off', subs.reload)} /></Table.Td>
+            <Table.Td><Group gap={4} wrap="nowrap"><Quiet onClick={() => setDeliveries(`/integrations/${s.kind}/${s._id}/deliveries`)}>Deliveries</Quiet>
+              <Quiet color="red" onClick={() => run(() => api(`/integrations/${s.kind}/${s._id}`, { method: 'DELETE' }), 'Notification deleted', subs.reload)}>Delete</Quiet></Group></Table.Td>
+          </Table.Tr>)}</DataTable>}
+      </Panel>
 
-      <div className="card" style={{ padding: 0 }}>
-        <div className="spread" style={{ padding: 12 }}><div><h3>Data export</h3><div className="muted small">SDK events from <span className="dot" style={{ background: env?.color }} /> {env?.name} (evaluations, custom events, identifies, page views and clicks) as they arrive.</div></div>
-          <button onClick={() => setDestForm({ kind: 'http', name: '', config: {} })}>Add destination</button></div>
-        {(dests.data?.items.length ?? 0) === 0 ? <div className="empty">No destinations in this environment.</div> : <table>
-          <thead><tr><th>Destination</th><th>Sent</th><th>On</th><th /></tr></thead>
-          <tbody>{dests.data!.items.map((d) => <tr key={d._id}>
-            <td><b>{d.name || d.kind}</b><div className="muted small">{DEST_KINDS.find(([k]) => k === d.kind)?.[1]}</div></td>
-            <td className="small">{d._status.sentCount} events{d._status.lastSentAt ? `, last ${ago(d._status.lastSentAt)}` : ''}{d._status.lastError && <div className="danger-text">{d._status.lastError}</div>}</td>
-            <td><Switch label="Destination on" on={d.on} onChange={(v) => run(() => api(`/destinations/${project.key}/${envKey}/${d._id}`, { method: 'PATCH', body: [{ op: 'replace', path: '/on', value: v }] }), v ? 'On' : 'Off', dests.reload)} /></td>
-            <td><button className="ghost" onClick={() => run(() => api(`/destinations/${project.key}/${envKey}/${d._id}`, { method: 'DELETE' }), 'Destination deleted', dests.reload)}>Delete</button></td>
-          </tr>)}</tbody></table>}
-      </div>
+      <Panel flush title="Data export" sub={<>SDK events from <Dot color={env?.color} /> {env?.name} (evaluations, custom events, identifies, page views and clicks) as they arrive.</>}
+        action={<Button variant="default" onClick={() => setDestForm({ kind: 'http', name: '', config: {} })}>Add destination</Button>}>
+        {(dests.data?.items.length ?? 0) === 0 ? <Empty loading={dests.loading}>No destinations in this environment.</Empty> : <DataTable head={['Destination', 'Sent', 'On', '']}>
+          {dests.data!.items.map((d) => <Table.Tr key={d._id}>
+            <Table.Td><b>{d.name || d.kind}</b><Text size="xs" c="dimmed">{DEST_KINDS.find(([k]) => k === d.kind)?.[1]}</Text></Table.Td>
+            <Table.Td>{d._status.sentCount} events{d._status.lastSentAt ? `, last ${ago(d._status.lastSentAt)}` : ''}{d._status.lastError && <Text size="sm" c="red">{d._status.lastError}</Text>}</Table.Td>
+            <Table.Td><Switch label="Destination on" on={d.on} onChange={(v) => run(() => api(`/destinations/${project.key}/${envKey}/${d._id}`, { method: 'PATCH', body: [{ op: 'replace', path: '/on', value: v }] }), v ? 'On' : 'Off', dests.reload)} /></Table.Td>
+            <Table.Td><Quiet color="red" onClick={() => run(() => api(`/destinations/${project.key}/${envKey}/${d._id}`, { method: 'DELETE' }), 'Destination deleted', dests.reload)}>Delete</Quiet></Table.Td>
+          </Table.Tr>)}</DataTable>}
+      </Panel>
 
       {hookForm && <Modal title={hookForm.id ? 'Edit webhook' : 'Add webhook'} onClose={() => setHookForm(null)} wide>
-        <div className="stack">
-          <div className="grid2">
-            <label className="field"><span>Name</span><input value={hookForm.name} onChange={(e) => setHookForm({ ...hookForm, name: e.target.value })} /></label>
-            <label className="field"><span>URL</span><input value={hookForm.url} placeholder="https://" onChange={(e) => setHookForm({ ...hookForm, url: e.target.value })} /></label>
-          </div>
-          <label className="field"><span>Signing secret (optional)</span><input value={hookForm.secret} onChange={(e) => setHookForm({ ...hookForm, secret: e.target.value })} /></label>
-          <label className="field"><span>Which changes (policy statements; empty sends every change)</span>
-            <textarea className="mono" rows={7} value={hookForm.policy} onChange={(e) => setHookForm({ ...hookForm, policy: e.target.value })} /></label>
-        </div>
-        <div className="modal-actions"><button onClick={() => setHookForm(null)}>Cancel</button><button className="primary" disabled={!hookForm.url} onClick={() => {
+        <Stack>
+          <SimpleGrid cols={{ base: 1, sm: 2 }}>
+            <TextInput label="Name" value={hookForm.name} onChange={(e) => setHookForm({ ...hookForm, name: e.target.value })} />
+            <TextInput label="URL" value={hookForm.url} placeholder="https://" onChange={(e) => setHookForm({ ...hookForm, url: e.target.value })} />
+          </SimpleGrid>
+          <TextInput label="Signing secret (optional)" value={hookForm.secret} onChange={(e) => setHookForm({ ...hookForm, secret: e.target.value })} />
+          <Textarea label="Which changes (policy statements; empty sends every change)" className="mono" rows={7} value={hookForm.policy} onChange={(e) => setHookForm({ ...hookForm, policy: e.target.value })} />
+        </Stack>
+        <Actions><Button variant="default" onClick={() => setHookForm(null)}>Cancel</Button><Button disabled={!hookForm.url} onClick={() => {
           let statements; try { statements = parsePolicy(hookForm.policy); } catch { toast('The policy is not valid JSON', true); return; }
           run(() => hookForm.id
             ? api(`/webhooks/${hookForm.id}`, { method: 'PATCH', body: [{ op: 'replace', path: '/name', value: hookForm.name }, { op: 'replace', path: '/url', value: hookForm.url },
                 { op: 'replace', path: '/secret', value: hookForm.secret }, { op: 'replace', path: '/statements', value: statements }] })
             : api('/webhooks', { body: { name: hookForm.name, url: hookForm.url, secret: hookForm.secret || undefined, sign: !!hookForm.secret, on: true, statements } }),
           'Webhook saved', () => { setHookForm(null); hooks.reload(); });
-        }}>Save webhook</button></div>
+        }}>Save webhook</Button></Actions>
       </Modal>}
 
       {subForm && <Modal title="Add notification" onClose={() => setSubForm(null)} wide>
-        <div className="stack">
-          <div className="grid2">
-            <label className="field"><span>Send to</span><select value={subForm.kind} onChange={(e) => setSubForm({ ...subForm, kind: e.target.value, config: {} })}>
-              {SUB_KINDS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>
-            <label className="field"><span>Name</span><input value={subForm.name} onChange={(e) => setSubForm({ ...subForm, name: e.target.value })} /></label>
-          </div>
+        <Stack>
+          <SimpleGrid cols={{ base: 1, sm: 2 }}>
+            <Pick label="Send to" value={subForm.kind} data={SUB_KINDS.map(([value, label]) => ({ value, label }))} onChange={(kind) => setSubForm({ ...subForm, kind, config: {} })} />
+            <TextInput label="Name" value={subForm.name} onChange={(e) => setSubForm({ ...subForm, name: e.target.value })} />
+          </SimpleGrid>
           <ConfigFields fields={SUB_KINDS.find(([k]) => k === subForm.kind)![2]} value={subForm.config} onChange={(config) => setSubForm({ ...subForm, config })} />
-          <label className="field"><span>Which changes (policy statements)</span>
-            <textarea className="mono" rows={6} value={subForm.policy} onChange={(e) => setSubForm({ ...subForm, policy: e.target.value })} /></label>
-        </div>
-        <div className="modal-actions"><button onClick={() => setSubForm(null)}>Cancel</button><button className="primary" disabled={!subForm.name} onClick={() => {
+          <Textarea label="Which changes (policy statements)" className="mono" rows={6} value={subForm.policy} onChange={(e) => setSubForm({ ...subForm, policy: e.target.value })} />
+        </Stack>
+        <Actions><Button variant="default" onClick={() => setSubForm(null)}>Cancel</Button><Button disabled={!subForm.name} onClick={() => {
           let statements; try { statements = parsePolicy(subForm.policy); } catch { toast('The policy is not valid JSON', true); return; }
           const config = Object.fromEntries(Object.entries(subForm.config).filter(([, v]) => v));
           run(() => api(`/integrations/${subForm.kind}`, { body: { name: subForm.name, config, statements, on: true } }), 'Notification added', () => { setSubForm(null); subs.reload(); });
-        }}>Add notification</button></div>
+        }}>Add notification</Button></Actions>
       </Modal>}
 
       {destForm && <Modal title={`Add destination in ${env?.name}`} onClose={() => setDestForm(null)} wide>
-        <div className="stack">
-          <div className="grid2">
-            <label className="field"><span>Kind</span><select value={destForm.kind} onChange={(e) => setDestForm({ ...destForm, kind: e.target.value, config: {} })}>
-              {DEST_KINDS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>
-            <label className="field"><span>Name</span><input value={destForm.name} onChange={(e) => setDestForm({ ...destForm, name: e.target.value })} /></label>
-          </div>
+        <Stack>
+          <SimpleGrid cols={{ base: 1, sm: 2 }}>
+            <Pick label="Kind" value={destForm.kind} data={DEST_KINDS.map(([value, label]) => ({ value, label }))} onChange={(kind) => setDestForm({ ...destForm, kind, config: {} })} />
+            <TextInput label="Name" value={destForm.name} onChange={(e) => setDestForm({ ...destForm, name: e.target.value })} />
+          </SimpleGrid>
           <ConfigFields fields={DEST_KINDS.find(([k]) => k === destForm.kind)![2]} value={destForm.config} onChange={(config) => setDestForm({ ...destForm, config })} />
-        </div>
-        <div className="modal-actions"><button onClick={() => setDestForm(null)}>Cancel</button><button className="primary" onClick={() => {
+        </Stack>
+        <Actions><Button variant="default" onClick={() => setDestForm(null)}>Cancel</Button><Button onClick={() => {
           const config = Object.fromEntries(Object.entries(destForm.config).filter(([, v]) => v));
           run(() => api(`/destinations/${project.key}/${envKey}`, { body: { kind: destForm.kind, name: destForm.name, config, on: true } }), 'Destination added', () => { setDestForm(null); dests.reload(); });
-        }}>Add destination</button></div>
+        }}>Add destination</Button></Actions>
       </Modal>}
 
       {deliveries && <Deliveries path={deliveries} onClose={() => setDeliveries(null)} />}
-    </div>
+    </Stack>
   );
 }
 
@@ -170,24 +162,23 @@ export function FlagTriggers({ project, flagKey, envKey, envName, canEdit }: { p
   const act = async (fn: () => Promise<Trigger>, ok: string) => {
     try { const t = await fn(); if (t?.triggerURL) setShown(t.triggerURL); toast(ok); list.reload(); } catch (x: any) { toast(x.message, true); }
   };
+  const patch = (id: string, kind: string, ok: string) => act(() => api(`${path}/${id}`, { method: 'PATCH', body: { instructions: [{ kind }] } }), ok);
+  const add = (kind: string) => act(() => api(path, { body: { integrationKey: 'generic-trigger', instructions: [{ kind }] } }), 'Trigger added');
   return (
-    <div className="stack">
-      <div className="spread"><div className="muted">A trigger is a secret URL that turns this flag on or off in {envName} when a monitoring tool calls it.</div>
-        {canEdit && <div className="row">
-          <button onClick={() => act(() => api(path, { body: { integrationKey: 'generic-trigger', instructions: [{ kind: 'turnFlagOff' }] } }), 'Trigger added')}>Add "turn off" trigger</button>
-          <button onClick={() => act(() => api(path, { body: { integrationKey: 'generic-trigger', instructions: [{ kind: 'turnFlagOn' }] } }), 'Trigger added')}>Add "turn on" trigger</button></div>}</div>
-      {shown && <div className="card stack"><b>Copy this URL now. It is shown only once.</b><CopyBox value={shown} secret /><div className="muted small">Call it with POST, for example: <span className="mono">curl -X POST &lt;url&gt;</span></div></div>}
-      <div className="card" style={{ padding: 0 }}>
-        {(list.data?.items.length ?? 0) === 0 ? <div className="empty">No triggers in {envName}.</div> : <table>
-          <thead><tr><th>Action</th><th>Calls</th><th>On</th><th /></tr></thead>
-          <tbody>{list.data!.items.map((t) => <tr key={t._id}>
-            <td>{t.instructions[0]?.kind === 'turnFlagOn' ? 'Turn the flag on' : 'Turn the flag off'}<div className="muted small">{t._integrationKey}</div></td>
-            <td className="small">{t._triggerCount}{t._lastTriggeredAt ? `, last ${ago(t._lastTriggeredAt)}` : ''}</td>
-            <td><Switch label="Trigger on" on={t.enabled} disabled={!canEdit} onChange={(v) => act(() => api(`${path}/${t._id}`, { method: 'PATCH', body: { instructions: [{ kind: v ? 'enableTrigger' : 'disableTrigger' }] } }), v ? 'Trigger on' : 'Trigger off')} /></td>
-            <td className="row">{canEdit && <><button className="ghost" onClick={() => act(() => api(`${path}/${t._id}`, { method: 'PATCH', body: { instructions: [{ kind: 'cycleTriggerUrl' }] } }), 'New URL made; the old one no longer works')}>New URL</button>
-              <button className="ghost" onClick={() => act(() => api(`${path}/${t._id}`, { method: 'DELETE' }), 'Trigger deleted')}>Delete</button></>}</td>
-          </tr>)}</tbody></table>}
-      </div>
-    </div>
+    <Stack className="rise">
+      <Group justify="space-between"><Text c="dimmed">A trigger is a secret URL that turns this flag on or off in {envName} when a monitoring tool calls it.</Text>
+        {canEdit && <Group gap="xs"><Button variant="default" onClick={() => add('turnFlagOff')}>Add "turn off" trigger</Button><Button variant="default" onClick={() => add('turnFlagOn')}>Add "turn on" trigger</Button></Group>}</Group>
+      {shown && <Panel title="Copy this URL now. It is shown only once." sub={<>Call it with POST, for example: <span className="mono">curl -X POST &lt;url&gt;</span></>}><CopyBox value={shown} secret /></Panel>}
+      <Panel flush>
+        {(list.data?.items.length ?? 0) === 0 ? <Empty loading={list.loading}>No triggers in {envName}.</Empty> : <DataTable head={['Action', 'Calls', 'On', '']}>
+          {list.data!.items.map((t) => <Table.Tr key={t._id}>
+            <Table.Td>{t.instructions[0]?.kind === 'turnFlagOn' ? 'Turn the flag on' : 'Turn the flag off'}<Text size="xs" c="dimmed">{t._integrationKey}</Text></Table.Td>
+            <Table.Td>{t._triggerCount}{t._lastTriggeredAt ? `, last ${ago(t._lastTriggeredAt)}` : ''}</Table.Td>
+            <Table.Td><Switch label="Trigger on" on={t.enabled} disabled={!canEdit} onChange={(v) => patch(t._id, v ? 'enableTrigger' : 'disableTrigger', v ? 'Trigger on' : 'Trigger off')} /></Table.Td>
+            <Table.Td>{canEdit && <Group gap={4} wrap="nowrap"><Quiet onClick={() => patch(t._id, 'cycleTriggerUrl', 'New URL made; the old one no longer works')}>New URL</Quiet>
+              <Quiet color="red" onClick={() => act(() => api(`${path}/${t._id}`, { method: 'DELETE' }), 'Trigger deleted')}>Delete</Quiet></Group>}</Table.Td>
+          </Table.Tr>)}</DataTable>}
+      </Panel>
+    </Stack>
   );
 }

@@ -22,12 +22,13 @@ page.on('pageerror', (e) => errors.push(String(e)));
 try {
   await page.goto(S.base);
   await page.getByLabel('Email').fill('contract@flagwire.test');
-  await page.getByLabel('Password').fill('contract-test-password');
+  await page.getByRole('textbox', { name: 'Password' }).fill('contract-test-password');
   await page.getByRole('button', { name: 'Sign in' }).click();
   await page.getByRole('heading', { name: 'Flags' }).waitFor();
 
-  await page.getByLabel('Project').selectOption(S.project);
-  await page.getByLabel('Environment').selectOption(S.env);
+  await page.goto(`${S.base}/#/projects/${S.project}/flags`);
+  await page.getByTestId('env-menu').click();
+  await page.getByRole('menuitem', { name: new RegExp(S.env, 'i') }).click();
   await page.getByText('Checkout theme').waitFor();
   check('flag list shows the test flags', await page.getByText('banner-config').isVisible());
   await shot(page, '01-flags');

@@ -1,7 +1,8 @@
+import { Accordion, Button, Code, ColorInput, Group, SegmentedControl, SimpleGrid, Stack, Text, TextInput } from '@mantine/core';
+import { Actions, CopyBox, Dot, Modal, PageHeader, Panel, Pick, Switch, useToast } from '../ui';
 import { useState } from 'react';
 import { api, Environment } from '../api';
 import { PageProps } from '../nav';
-import { CopyBox, Modal, Switch, useToast } from '../ui';
 
 function Snippet({ env, origin }: { env: Environment; origin: string }) {
   const [lang, setLang] = useState('node');
@@ -17,12 +18,14 @@ function Snippet({ env, origin }: { env: Environment; origin: string }) {
     browser: `import { initialize } from 'launchdarkly-js-client-sdk';\n\nconst client = initialize('${env.clientSideId}', context, {\n  baseUrl: '${origin}',\n  streamUrl: '${origin}',\n  eventsUrl: '${origin}',\n});`,
   };
   return (
-    <div className="stack">
-      <div className="row wrap">{Object.keys(code).map((k) => <button key={k} className={k === lang ? 'primary' : ''} onClick={() => setLang(k)}>{k}</button>)}</div>
-      <pre className="json">{code[lang]}</pre>
-    </div>
+    <Stack gap="xs">
+      <SegmentedControl value={lang} onChange={setLang} data={Object.keys(code)} transitionDuration={250} style={{ flexWrap: 'wrap' }} />
+      <Code block>{code[lang]}</Code>
+    </Stack>
   );
 }
+
+const Setting = ({ label, children }: { label: string; children: React.ReactNode }) => <Stack gap={6}><Text size="sm" fw={600}>{label}</Text>{children}</Stack>;
 
 export function EnvironmentsPage({ project, user, reloadProjects }: PageProps) {
   const toast = useToast();
@@ -54,69 +57,65 @@ export function EnvironmentsPage({ project, user, reloadProjects }: PageProps) {
     } catch (x: any) { toast(x.message, true); }
   };
 
+  const patch = (key: string, body: unknown, ok: string) => call(() => api(`/projects/${project.key}/environments/${key}`, { method: 'PATCH', body }), ok);
   return (
-    <div className="stack">
-      <div className="spread"><div><h1>Environments</h1><div className="muted">Keys and SDK setup for {project.name}</div></div>
-        {isAdmin && <button className="primary" onClick={() => setCreating(true)}>New environment</button>}</div>
-      {project.environments.map((e) => (
-        <div className="card stack" key={e.key}>
-          <div className="spread">
-            <div className="row"><span className="dot" style={{ background: e.color }} /><h2 style={{ margin: 0 }}>{e.name}</h2><span className="mono muted">{e.key}</span></div>
-            {isAdmin && <div className="row">
-              <button onClick={() => { setHours(0); setRotate(e); }}>Rotate SDK key</button>
-              <button onClick={() => call(() => api(`/projects/${project.key}/environments/${e.key}/mobileKey`, { body: {} }), 'Mobile key reset')}>Reset mobile key</button>
-              <button className="danger" onClick={() => confirm(`Delete ${e.name}? Its flag targeting and keys are removed.`) &&
-                call(() => api(`/projects/${project.key}/environments/${e.key}`, { method: 'DELETE' }), 'Environment deleted')}>Delete</button>
-            </div>}
-          </div>
-          <div className="grid2">
-            <div className="stack"><b className="small">SDK key (server-side, secret)</b><div className="keybox"><code>sdk-••••••••{e.sdkKeyHint}</code></div>
-              <span className="muted small">Shown once when created or rotated.</span></div>
-            <div className="stack"><b className="small">Mobile key</b><CopyBox value={e.mobileKey} /></div>
-            <div className="stack"><b className="small">Client-side ID (browser SDKs)</b><CopyBox value={e.clientSideId} /></div>
-            <div className="stack"><b className="small">Secure mode (browser SDKs must send a hash)</b>
-              <div className="row"><Switch label="Secure mode" on={e.secureMode} disabled={!isAdmin}
-                onChange={(v) => call(() => api(`/projects/${project.key}/environments/${e.key}`, { method: 'PATCH', body: { secureMode: v } }), `Secure mode ${v ? 'on' : 'off'}`)} />
-                <span className="small muted">{e.secureMode ? 'On' : 'Off'}</span></div></div>
-            <div className="stack"><b className="small">Flag changes need an approved request</b>
-              <div className="row"><Switch label="Require approvals" on={!!e.approvalSettings?.required} disabled={!isAdmin}
-                onChange={(v) => call(() => api(`/projects/${project.key}/environments/${e.key}`, { method: 'PATCH', body: { approvalSettings: { ...(e.approvalSettings ?? {}), required: v, minNumApprovals: e.approvalSettings?.minNumApprovals ?? 1 } } }), `Approvals ${v ? 'required' : 'off'}`)} />
-                {e.approvalSettings?.required && <label className="row small">Approvals needed <input type="number" min={1} max={10} style={{ width: 60 }} value={e.approvalSettings.minNumApprovals} disabled={!isAdmin}
-                  onChange={(x) => call(() => api(`/projects/${project.key}/environments/${e.key}`, { method: 'PATCH', body: { approvalSettings: { ...e.approvalSettings, minNumApprovals: Number(x.target.value) } } }), 'Saved')} /></label>}</div></div>
-            <div className="stack"><b className="small">Every change needs a comment</b>
-              <div className="row"><Switch label="Require comments" on={!!e.requireComments} disabled={!isAdmin}
-                onChange={(v) => call(() => api(`/projects/${project.key}/environments/${e.key}`, { method: 'PATCH', body: { requireComments: v } }), `Comments ${v ? 'required' : 'optional'}`)} /></div></div>
-          </div>
-          <details><summary className="small">SDK setup snippets</summary><Snippet env={e} origin={origin} /></details>
-        </div>
-      ))}
+    <Stack gap="lg">
+      <PageHeader title="Environments" sub={`Keys and SDK setup for ${project.name}`} action={isAdmin && <Button onClick={() => setCreating(true)}>New environment</Button>} />
+      <Stack className="rise">
+        {project.environments.map((e) => (
+          <Panel key={e.key} title={<Group gap="xs"><Dot color={e.color} />{e.name}<Text span size="sm" c="dimmed" className="mono">{e.key}</Text></Group>}
+            action={isAdmin && <Group gap="xs" justify="flex-end">
+              <Button size="xs" variant="default" onClick={() => { setHours(0); setRotate(e); }}>Rotate SDK key</Button>
+              <Button size="xs" variant="default" onClick={() => call(() => api(`/projects/${project.key}/environments/${e.key}/mobileKey`, { body: {} }), 'Mobile key reset')}>Reset mobile key</Button>
+              <Button size="xs" variant="light" color="red" onClick={() => confirm(`Delete ${e.name}? Its flag targeting and keys are removed.`) &&
+                call(() => api(`/projects/${project.key}/environments/${e.key}`, { method: 'DELETE' }), 'Environment deleted')}>Delete</Button>
+            </Group>}>
+            <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="lg">
+              <Setting label="SDK key (server-side, secret)"><Code p="xs">sdk-••••••••{e.sdkKeyHint}</Code><Text size="xs" c="dimmed">Shown once when created or rotated.</Text></Setting>
+              <Setting label="Mobile key"><CopyBox value={e.mobileKey} /></Setting>
+              <Setting label="Client-side ID (browser SDKs)"><CopyBox value={e.clientSideId} /></Setting>
+              <Setting label="Secure mode (browser SDKs must send a hash)">
+                <Group gap="xs"><Switch label="Secure mode" on={e.secureMode} disabled={!isAdmin} onChange={(v) => patch(e.key, { secureMode: v }, `Secure mode ${v ? 'on' : 'off'}`)} />
+                  <Text size="sm" c="dimmed">{e.secureMode ? 'On' : 'Off'}</Text></Group></Setting>
+              <Setting label="Flag changes need an approved request">
+                <Group><Switch label="Require approvals" on={!!e.approvalSettings?.required} disabled={!isAdmin}
+                  onChange={(v) => patch(e.key, { approvalSettings: { ...(e.approvalSettings ?? {}), required: v, minNumApprovals: e.approvalSettings?.minNumApprovals ?? 1 } }, `Approvals ${v ? 'required' : 'off'}`)} />
+                  {e.approvalSettings?.required && <TextInput type="number" size="xs" w={90} min={1} max={10} aria-label="Approvals needed" value={e.approvalSettings.minNumApprovals} disabled={!isAdmin}
+                    onChange={(x) => patch(e.key, { approvalSettings: { ...e.approvalSettings, minNumApprovals: Number(x.target.value) } }, 'Saved')} />}</Group></Setting>
+              <Setting label="Every change needs a comment">
+                <Switch label="Require comments" on={!!e.requireComments} disabled={!isAdmin} onChange={(v) => patch(e.key, { requireComments: v }, `Comments ${v ? 'required' : 'optional'}`)} /></Setting>
+            </SimpleGrid>
+            <Accordion variant="contained"><Accordion.Item value="sdk"><Accordion.Control>SDK setup snippets</Accordion.Control><Accordion.Panel><Snippet env={e} origin={origin} /></Accordion.Panel></Accordion.Item></Accordion>
+          </Panel>
+        ))}
+      </Stack>
       {creating && (
         <Modal title="New environment" onClose={() => setCreating(false)}>
-          <form className="stack" onSubmit={create}>
-            <label className="field"><span>Name</span><input autoFocus value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required /></label>
-            <label className="field"><span>Key</span><input value={form.key || form.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')} onChange={(e) => setForm({ ...form, key: e.target.value })} /></label>
-            <label className="field"><span>Colour</span><input type="color" value={form.color} onChange={(e) => setForm({ ...form, color: e.target.value })} /></label>
-            <div className="modal-actions"><button type="button" onClick={() => setCreating(false)}>Cancel</button><button className="primary">Create</button></div>
+          <form onSubmit={create}>
+            <Stack>
+              <TextInput label="Name" data-autofocus value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required />
+              <TextInput label="Key" value={form.key || form.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')} onChange={(e) => setForm({ ...form, key: e.target.value })} />
+              <ColorInput label="Colour" value={form.color} onChange={(color) => setForm({ ...form, color })} />
+            </Stack>
+            <Actions><Button variant="default" onClick={() => setCreating(false)}>Cancel</Button><Button type="submit">Create</Button></Actions>
           </form>
         </Modal>
       )}
       {rotate && (
         <Modal title={`Rotate the ${rotate.name} SDK key`} onClose={() => setRotate(null)}>
-          <p>Servers using the current key need the new one. Keep the old key working for a while so you can roll out the change.</p>
-          <label className="field"><span>Old key keeps working for</span>
-            <select value={hours} onChange={(e) => setHours(Number(e.target.value))}>
-              <option value={0}>Stop now</option><option value={1}>1 hour</option><option value={24}>1 day</option><option value={168}>7 days</option>
-            </select></label>
-          <div className="modal-actions"><button onClick={() => setRotate(null)}>Cancel</button><button className="primary" onClick={doRotate}>Rotate key</button></div>
+          <Text mb="sm">Servers using the current key need the new one. Keep the old key working for a while so you can roll out the change.</Text>
+          <Pick label="Old key keeps working for" value={String(hours)} onChange={(v) => setHours(Number(v))}
+            data={[{ value: '0', label: 'Stop now' }, { value: '1', label: '1 hour' }, { value: '24', label: '1 day' }, { value: '168', label: '7 days' }]} />
+          <Actions><Button variant="default" onClick={() => setRotate(null)}>Cancel</Button><Button onClick={doRotate}>Rotate key</Button></Actions>
         </Modal>
       )}
       {revealed && (
         <Modal title={`New SDK key for ${revealed.env}`} onClose={() => setRevealed(null)}>
-          <p>Copy it now. It will not be shown again.</p>
+          <Text mb="sm">Copy it now. It will not be shown again.</Text>
           <CopyBox value={revealed.key} secret />
-          <div className="modal-actions"><button className="primary" onClick={() => setRevealed(null)}>Done</button></div>
+          <Actions><Button onClick={() => setRevealed(null)}>Done</Button></Actions>
         </Modal>
       )}
-    </div>
+    </Stack>
   );
 }

@@ -1,0 +1,6 @@
+// Only for applying migrations to the preview database:
+//   npm run preview:migrate
+{
+  "name": "flagwire",
+  "d1_databases": [{ "binding": "PREVIEW_DB", "database_name": "flagwire-preview", "database_id": "17c0f9d1-d4c3-473d-9456-21bbad90f148", "migrations_dir": "migrations" }]
+}

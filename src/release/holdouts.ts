@@ -68,7 +68,7 @@ export function registerHoldoutRoutes(app: Hono<AppEnv>) {
     await c.env.DB.batch([
       c.env.DB.prepare(`INSERT INTO flags (id, project_id, key, name, description, kind, variations, tags, temporary, client_side, salt, archived, created_at, updated_at, custom_properties, deprecated, default_on, default_off, version)
         VALUES (?, ?, ?, ?, ?, 'string', ?, '["holdout"]', 0, '{"usingEnvironmentId":false,"usingMobileKey":false}', ?, 0, ?, ?, '{}', 0, 1, 1, 1)`)
-        .bind(flagId, s.p.id, flagKey, `Holdout: ${h.name}`, `Decides who is in holdout ${h.key} in this environment. Managed by Flagwire.`,
+        .bind(flagId, s.p.id, flagKey, `Holdout: ${h.name}`, `Decides who is in holdout ${h.key} in this environment. Managed by LaunchLightly.`,
           JSON.stringify([{ value: 'holdout', name: 'Held out' }, { value: 'included', name: 'Included' }]), crypto.randomUUID().replace(/-/g, ''), t, t),
       ...envs.results.map((e) => c.env.DB.prepare('INSERT INTO flag_envs (flag_id, env_id, config, version, updated_at) VALUES (?, ?, ?, 0, ?)').bind(flagId, e.id, JSON.stringify(off), t)),
       c.env.DB.prepare(`INSERT INTO holdouts (${Object.keys(h).join(', ')}) VALUES (${Object.keys(h).map(() => '?').join(', ')})`).bind(...Object.values(h)),

@@ -1,7 +1,8 @@
+import { Button, Checkbox, Group, SimpleGrid, Spoiler, Stack, Table, Text, Textarea, TextInput } from '@mantine/core';
+import { Actions, DataTable, Dot, Empty, Json, Modal, PageHeader, Panel, Pill, useAsync, useToast } from '../ui';
 import { useState } from 'react';
 import { ago, api } from '../api';
 import { PageProps } from '../nav';
-import { Modal, useAsync, useToast } from '../ui';
 
 interface Role { key: string; name: string; description: string; policy: any[]; basePermissions: string }
 interface Team { key: string; name: string; description: string; roles: { items: { key: string }[] }; members: { totalCount: number } }
@@ -25,16 +26,15 @@ function RoleEditor({ role, onClose, onSaved }: { role: Role | null; onClose: ()
   };
   return (
     <Modal title={role ? `Role: ${role.name}` : 'New custom role'} onClose={onClose} wide>
-      <div className="stack">
-        <div className="grid2">
-          <label className="field"><span>Name</span><input value={name} onChange={(e) => setName(e.target.value)} autoFocus /></label>
-          <label className="field"><span>Description</span><input value={description} onChange={(e) => setDescription(e.target.value)} /></label>
-        </div>
-        <label className="field"><span>Policy (LaunchDarkly's policy language: effect, actions, resources)</span>
-          <textarea className="mono" rows={12} value={policy} onChange={(e) => setPolicy(e.target.value)} /></label>
-        <p className="muted small">Resources look like <span className="mono">proj/shop:env/production:flag/*</span>; add <span className="mono">;tag</span> to match tags. Actions include updateOn, updateRules, updateTargets, updateFallthrough, createFlag, deleteFlag, reviewApprovalRequest and applyApprovalRequest. A deny always wins.</p>
-      </div>
-      <div className="modal-actions"><button onClick={onClose}>Cancel</button><button className="primary" disabled={!name} onClick={save}>Save role</button></div>
+      <Stack>
+        <SimpleGrid cols={{ base: 1, sm: 2 }}>
+          <TextInput label="Name" value={name} onChange={(e) => setName(e.target.value)} data-autofocus />
+          <TextInput label="Description" value={description} onChange={(e) => setDescription(e.target.value)} />
+        </SimpleGrid>
+        <Textarea label="Policy (LaunchDarkly's policy language: effect, actions, resources)" className="mono" rows={12} value={policy} onChange={(e) => setPolicy(e.target.value)} />
+        <Text size="sm" c="dimmed">Resources look like <span className="mono">proj/shop:env/production:flag/*</span>; add <span className="mono">;tag</span> to match tags. Actions include updateOn, updateRules, updateTargets, updateFallthrough, createFlag, deleteFlag, reviewApprovalRequest and applyApprovalRequest. A deny always wins.</Text>
+      </Stack>
+      <Actions><Button variant="default" onClick={onClose}>Cancel</Button><Button disabled={!name} onClick={save}>Save role</Button></Actions>
     </Modal>
   );
 }
@@ -49,49 +49,45 @@ export function AccessPage({ user }: PageProps) {
   const admin = user.role === 'admin';
   const run = async (fn: () => Promise<any>, ok: string, reload: () => void) => { try { await fn(); toast(ok); reload(); } catch (x: any) { toast(x.message, true); } };
   return (
-    <div className="stack">
-      <div><h1>Roles and teams</h1><div className="muted">Custom roles give people exactly the access they need, alone or through a team.</div></div>
-      <div className="card" style={{ padding: 0 }}>
-        <div className="spread" style={{ padding: 12 }}><h3>Custom roles</h3>{admin && <button className="primary" onClick={() => setEditing('new')}>New role</button>}</div>
-        {(roles.data?.items.length ?? 0) === 0 ? <div className="empty">No custom roles yet.</div> : <table>
-          <thead><tr><th>Role</th><th>Statements</th><th /></tr></thead>
-          <tbody>{roles.data!.items.map((r) => <tr key={r.key} className="clickable" onClick={() => admin && setEditing(r)}>
-            <td><b>{r.name}</b><div className="mono muted small">{r.key}</div><div className="muted small">{r.description}</div></td>
-            <td className="small">{r.policy.length}</td>
-            <td>{admin && <button className="ghost" onClick={(e) => { e.stopPropagation(); run(() => api(`/roles/${r.key}`, { method: 'DELETE' }), 'Role deleted', roles.reload); }}>Delete</button>}</td>
-          </tr>)}</tbody></table>}
-      </div>
-      <div className="card" style={{ padding: 0 }}>
-        <div className="spread" style={{ padding: 12 }}><h3>Teams</h3>{admin && <button onClick={() => setTeamForm({ name: '' })}>New team</button>}</div>
-        {(teams.data?.items.length ?? 0) === 0 ? <div className="empty">No teams yet.</div> : <table>
-          <thead><tr><th>Team</th><th>Members</th><th>Roles</th></tr></thead>
-          <tbody>{teams.data!.items.map((t) => <tr key={t.key}><td><b>{t.name}</b><div className="mono muted small">{t.key}</div></td><td>{t.members.totalCount}</td>
-            <td className="row wrap">{(roles.data?.items ?? []).map((r) => {
+    <Stack gap="lg">
+      <PageHeader title="Roles and teams" sub="Custom roles give people exactly the access they need, alone or through a team." />
+      <Panel flush title="Custom roles" action={admin && <Button onClick={() => setEditing('new')}>New role</Button>}>
+        {(roles.data?.items.length ?? 0) === 0 ? <Empty loading={roles.loading}>No custom roles yet.</Empty> : <DataTable head={['Role', 'Statements', '']}>
+          {roles.data!.items.map((r) => <Table.Tr key={r.key} className="clickable" onClick={() => admin && setEditing(r)}>
+            <Table.Td><b>{r.name}</b><Text size="xs" c="dimmed" className="mono">{r.key}</Text><Text size="sm" c="dimmed">{r.description}</Text></Table.Td>
+            <Table.Td>{r.policy.length}</Table.Td>
+            <Table.Td>{admin && <Button variant="subtle" color="red" size="compact-sm" onClick={(e) => { e.stopPropagation(); run(() => api(`/roles/${r.key}`, { method: 'DELETE' }), 'Role deleted', roles.reload); }}>Delete</Button>}</Table.Td>
+          </Table.Tr>)}</DataTable>}
+      </Panel>
+      <Panel flush title="Teams" action={admin && <Button variant="default" onClick={() => setTeamForm({ name: '' })}>New team</Button>}>
+        {(teams.data?.items.length ?? 0) === 0 ? <Empty loading={teams.loading}>No teams yet.</Empty> : <DataTable head={['Team', 'Members', 'Roles']}>
+          {teams.data!.items.map((t) => <Table.Tr key={t.key}><Table.Td><b>{t.name}</b><Text size="xs" c="dimmed" className="mono">{t.key}</Text></Table.Td><Table.Td>{t.members.totalCount}</Table.Td>
+            <Table.Td><Group>{(roles.data?.items ?? []).map((r) => {
               const has = t.roles.items.some((x) => x.key === r.key);
-              return <label key={r.key} className="row small"><input type="checkbox" disabled={!admin} checked={has}
-                onChange={() => run(() => api(`/teams/${t.key}`, { method: 'PATCH', body: { instructions: [{ kind: has ? 'removeCustomRoles' : 'addCustomRoles', values: [r.key] }] } }), 'Team updated', teams.reload)} />{r.name}</label>;
-            })}</td></tr>)}</tbody></table>}
-      </div>
-      <div className="card" style={{ padding: 0 }}>
-        <div style={{ padding: 12 }}><h3>Members' roles</h3></div>
-        <table><thead><tr><th>Member</th><th>Built-in role</th><th>Custom roles</th><th>Teams</th></tr></thead>
-          <tbody>{(members.data?.items ?? []).map((m) => <tr key={m._id}><td>{m.name}<div className="muted small">{m.email}</div></td><td className="small">{m.role}</td>
-            <td className="row wrap">{(roles.data?.items ?? []).map((r) => {
+              return <Checkbox key={r.key} label={r.name} disabled={!admin} checked={has}
+                onChange={() => run(() => api(`/teams/${t.key}`, { method: 'PATCH', body: { instructions: [{ kind: has ? 'removeCustomRoles' : 'addCustomRoles', values: [r.key] }] } }), 'Team updated', teams.reload)} />;
+            })}</Group></Table.Td></Table.Tr>)}</DataTable>}
+      </Panel>
+      <Panel flush title="Members' roles">
+        <DataTable head={['Member', 'Built-in role', 'Custom roles', 'Teams']}>
+          {(members.data?.items ?? []).map((m) => <Table.Tr key={m._id}><Table.Td>{m.name}<Text size="xs" c="dimmed">{m.email}</Text></Table.Td><Table.Td>{m.role}</Table.Td>
+            <Table.Td><Group>{(roles.data?.items ?? []).map((r) => {
               const has = m.customRoles.includes(r.key);
-              return <label key={r.key} className="row small"><input type="checkbox" disabled={!admin} checked={has}
-                onChange={() => run(() => api(`/members/${m._id}`, { method: 'PATCH', body: [{ op: 'replace', path: '/customRoles', value: has ? m.customRoles.filter((k) => k !== r.key) : [...m.customRoles, r.key] }] }), 'Roles updated', members.reload)} />{r.name}</label>;
-            })}</td>
-            <td className="row wrap">{(teams.data?.items ?? []).map((t) => <button key={t.key} className="ghost small" disabled={!admin}
-              onClick={() => run(() => api(`/teams/${t.key}`, { method: 'PATCH', body: { instructions: [{ kind: 'addMembers', values: [m._id] }] } }), `Added to ${t.name}`, teams.reload)}>+ {t.name}</button>)}</td>
-          </tr>)}</tbody></table>
-      </div>
+              return <Checkbox key={r.key} label={r.name} disabled={!admin} checked={has}
+                onChange={() => run(() => api(`/members/${m._id}`, { method: 'PATCH', body: [{ op: 'replace', path: '/customRoles', value: has ? m.customRoles.filter((k) => k !== r.key) : [...m.customRoles, r.key] }] }), 'Roles updated', members.reload)} />;
+            })}</Group></Table.Td>
+            <Table.Td><Group gap={4}>{(teams.data?.items ?? []).map((t) => <Button key={t.key} variant="subtle" size="compact-sm" disabled={!admin}
+              onClick={() => run(() => api(`/teams/${t.key}`, { method: 'PATCH', body: { instructions: [{ kind: 'addMembers', values: [m._id] }] } }), `Added to ${t.name}`, teams.reload)}>+ {t.name}</Button>)}</Group></Table.Td>
+          </Table.Tr>)}
+        </DataTable>
+      </Panel>
       {editing && <RoleEditor role={editing === 'new' ? null : editing} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); roles.reload(); }} />}
       {teamForm && <Modal title="New team" onClose={() => setTeamForm(null)}>
-        <label className="field"><span>Name</span><input autoFocus value={teamForm.name} onChange={(e) => setTeamForm({ name: e.target.value })} /></label>
-        <div className="modal-actions"><button onClick={() => setTeamForm(null)}>Cancel</button><button className="primary" disabled={!teamForm.name}
-          onClick={() => run(() => api('/teams', { body: { key: teamForm.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''), name: teamForm.name } }), 'Team created', () => { setTeamForm(null); teams.reload(); })}>Create team</button></div>
+        <TextInput label="Name" data-autofocus value={teamForm.name} onChange={(e) => setTeamForm({ name: e.target.value })} />
+        <Actions><Button variant="default" onClick={() => setTeamForm(null)}>Cancel</Button><Button disabled={!teamForm.name}
+          onClick={() => run(() => api('/teams', { body: { key: teamForm.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''), name: teamForm.name } }), 'Team created', () => { setTeamForm(null); teams.reload(); })}>Create team</Button></Actions>
       </Modal>}
-    </div>
+    </Stack>
   );
 }
 
@@ -106,23 +102,22 @@ export function ApprovalsPage({ project, envKey, user }: PageProps) {
     catch (x: any) { toast(x.message, true); }
   };
   return (
-    <div className="stack">
-      <div><h1>Approvals</h1><div className="muted">Change requests in <span className="dot" style={{ background: env?.color }} /> {env?.name}{env?.approvalSettings?.required ? `, which needs ${env.approvalSettings.minNumApprovals} approval${env.approvalSettings.minNumApprovals > 1 ? 's' : ''} per change` : ''}.</div></div>
-      <div className="card" style={{ padding: 0 }}>
-        {(list.data?.items.length ?? 0) === 0 ? <div className="empty">No change requests in this environment.</div> : <table>
-          <thead><tr><th>Change</th><th>Status</th><th>Reviews</th><th /></tr></thead>
-          <tbody>{list.data!.items.map((a) => <tr key={a._id}>
-            <td><b className="mono">{a.flagKey}</b><div>{a.description}</div><div className="muted small">{a.requestorName}, {ago(a.creationDate)}</div>
-              <details><summary className="small">What changes</summary><pre className="json">{JSON.stringify(a.instructions.length ? a.instructions : a.config, null, 2)}</pre></details></td>
-            <td><span className={`pill ${a.reviewStatus === 'approved' ? 'on' : 'off'}`}>{a.status === 'completed' ? 'Applied' : a.status === 'failed' ? 'Failed' : a.reviewStatus}</span></td>
-            <td className="small">{a.allReviews.map((r, i) => <div key={i}>{r.memberName}: {r.kind}{r.comment ? `, "${r.comment}"` : ''}</div>)}</td>
-            <td className="row wrap">{a.status === 'pending' && user.role !== 'reader' && <>
-              <button onClick={() => act(a, '/reviews', { kind: 'approve' }, 'Approved')}>Approve</button>
-              <button onClick={() => act(a, '/reviews', { kind: 'decline' }, 'Declined')}>Decline</button>
-              {a.reviewStatus === 'approved' && <button className="primary" onClick={() => act(a, '/apply', {}, 'Applied. Connected SDKs have the change.')}>Apply</button>}
-            </>}</td>
-          </tr>)}</tbody></table>}
-      </div>
-    </div>
+    <Stack gap="lg">
+      <PageHeader title="Approvals" sub={<>Change requests in <Dot color={env?.color} /> {env?.name}{env?.approvalSettings?.required ? `, which needs ${env.approvalSettings.minNumApprovals} approval${env.approvalSettings.minNumApprovals > 1 ? 's' : ''} per change` : ''}.</>} />
+      <Panel flush>
+        {(list.data?.items.length ?? 0) === 0 ? <Empty loading={list.loading}>No change requests in this environment.</Empty> : <DataTable head={['Change', 'Status', 'Reviews', '']}>
+          {list.data!.items.map((a) => <Table.Tr key={a._id}>
+            <Table.Td><b className="mono">{a.flagKey}</b><Text size="sm">{a.description}</Text><Text size="xs" c="dimmed">{a.requestorName}, {ago(a.creationDate)}</Text>
+              <Spoiler maxHeight={0} showLabel="What changes" hideLabel="Hide"><Json value={a.instructions.length ? a.instructions : a.config} /></Spoiler></Table.Td>
+            <Table.Td><Pill on={a.reviewStatus === 'approved'}>{a.status === 'completed' ? 'Applied' : a.status === 'failed' ? 'Failed' : a.reviewStatus}</Pill></Table.Td>
+            <Table.Td>{a.allReviews.map((r, i) => <Text size="sm" key={i}>{r.memberName}: {r.kind}{r.comment ? `, "${r.comment}"` : ''}</Text>)}</Table.Td>
+            <Table.Td>{a.status === 'pending' && user.role !== 'reader' && <Group gap="xs">
+              <Button size="xs" variant="light" color="teal" onClick={() => act(a, '/reviews', { kind: 'approve' }, 'Approved')}>Approve</Button>
+              <Button size="xs" variant="light" color="red" onClick={() => act(a, '/reviews', { kind: 'decline' }, 'Declined')}>Decline</Button>
+              {a.reviewStatus === 'approved' && <Button size="xs" onClick={() => act(a, '/apply', {}, 'Applied. Connected SDKs have the change.')}>Apply</Button>}
+            </Group>}</Table.Td>
+          </Table.Tr>)}</DataTable>}
+      </Panel>
+    </Stack>
   );
 }
