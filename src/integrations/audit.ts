@@ -143,7 +143,7 @@ export function ldAuditEntry(r: AuditRow, origin: string) {
       site: { href: r.resource_kind === 'flag' && r.project_key ? `${origin}/#/flags/${r.project_key}/${r.resource_key}` : origin, type: 'text/html' },
     },
     _id: String(r.id),
-    _accountId: 'flagwire',
+    _accountId: 'launchlightly',
     date: r.at,
     accesses: actions.map((action) => ({ action, resource: spec })),
     kind: r.resource_kind,
@@ -158,7 +158,7 @@ export function ldAuditEntry(r: AuditRow, origin: string) {
     target: { _links: { canonical: { href: canonical, type: 'application/json' } }, name: r.resource_key, resources: [spec] },
     previousVersion: parse(r.before) ?? undefined,
     currentVersion: parse(r.after) ?? undefined,
-    flagwire: { action: r.action, project: r.project_key, environment: r.env_key },
+    launchlightly: { action: r.action, project: r.project_key, environment: r.env_key },
   };
 }
 

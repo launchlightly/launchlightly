@@ -1,6 +1,6 @@
 // Progressive and guarded rollouts. A rollout releases one variation on one flag rule in
 // steps (allocation and how long to hold it). A guarded rollout also measures metrics on
-// the released and control variations, through an experiment Flagwire runs for it, and
+// the released and control variations, through an experiment LaunchLightly runs for it, and
 // rolls back on its own when a metric gets worse by more than its threshold. The
 // environment's hub alarm moves rollouts along.
 import type { Hono } from 'hono';

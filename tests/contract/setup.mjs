@@ -1,12 +1,12 @@
-// Prepares a running Flagwire for the SDK contract tests, through the real dashboard API:
+// Prepares a running LaunchLightly for the SDK contract tests, through the real dashboard API:
 // signs in (doing first-run setup if needed), creates a fresh project with test flags and
 // a segment, and writes the keys to tests/contract/.state.json for every language's test.
 import { writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
-const BASE = process.env.FLAGWIRE_URL ?? 'http://127.0.0.1:8787';
-const TOKEN = process.env.FLAGWIRE_BOOTSTRAP_TOKEN ?? 'local-bootstrap-token';
-const EMAIL = 'contract@flagwire.test';
+const BASE = process.env.LAUNCHLIGHTLY_URL ?? 'http://127.0.0.1:8787';
+const TOKEN = process.env.LAUNCHLIGHTLY_BOOTSTRAP_TOKEN ?? 'local-bootstrap-token';
+const EMAIL = 'contract@launchlightly.test';
 const PASSWORD = 'contract-test-password';
 let cookie = '';
 

@@ -1,4 +1,4 @@
-// Contract test: LaunchDarkly's official Go server SDK against a running Flagwire.
+// Contract test: LaunchDarkly's official Go server SDK against a running LaunchLightly.
 // Run `npm run test:setup` first; it writes tests/contract/.state.json.
 package main
 
@@ -59,7 +59,7 @@ func main() {
 	}
 
 	config := ld.Config{
-		// Flagwire serves the Relay Proxy paths, so the SDK's relay helper is all it takes.
+		// LaunchLightly serves the Relay Proxy paths, so the SDK's relay helper is all it takes.
 		ServiceEndpoints: ldcomponents.RelayProxyEndpoints(s.Base),
 		Logging:          ldcomponents.Logging().MinLevel(ldlog.Error),
 	}

@@ -158,7 +158,7 @@ export async function writeEnv(c: C, p: any, e: any, f: any, cfg: FlagEnvConfig,
   return (res as any).value;
 }
 
-/** The flag as the caller wants it: LaunchDarkly's shape, or Flagwire's for the dashboard. */
+/** The flag as the caller wants it: LaunchDarkly's shape, or LaunchLightly's for the dashboard. */
 async function flagOut(c: C, p: any, f: any) {
   if (wantsInternal(c)) return fullFlag(c, f);
   const envs = c.req.query('env') ? c.req.queries('env')!.flatMap((e) => e.split(',')) : undefined;
@@ -211,7 +211,7 @@ async function semanticPatch(c: C, p: any, f: any, b: any) {
 
 /**
  * JSON Patch against the flag document: LaunchDarkly's shape by default (what Terraform
- * and other tools patch), Flagwire's own with `X-Flagwire-Shape: internal`.
+ * and other tools patch), LaunchLightly's own with `X-LaunchLightly-Shape: internal`.
  */
 async function jsonPatch(c: C, p: any, f: any, ops: PatchOp[], comment: string) {
   const internal = wantsInternal(c);

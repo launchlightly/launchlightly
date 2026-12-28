@@ -1,11 +1,11 @@
 // LaunchDarkly's REST API representations (as its OpenAPI spec and api-client-go define
 // them), so tools written against LaunchDarkly (Terraform, the CLI, code references,
-// scripts) read Flagwire's responses. The dashboard asks for Flagwire's own, simpler
-// shapes with the header `X-Flagwire-Shape: internal`.
+// scripts) read LaunchLightly's responses. The dashboard asks for LaunchLightly's own, simpler
+// shapes with the header `X-LaunchLightly-Shape: internal`.
 
 import type { FlagEnvConfig, Rule, Serve, Target } from '../compile';
 
-export const wantsInternal = (c: any) => (c.req.header('X-Flagwire-Shape') ?? '') === 'internal';
+export const wantsInternal = (c: any) => (c.req.header('X-LaunchLightly-Shape') ?? '') === 'internal';
 
 const link = (href: string) => ({ href, type: 'application/json' });
 export const hexColor = (c: string) => (c ?? '').replace(/^#/, '').toLowerCase() || '3b82f6';
@@ -54,7 +54,7 @@ export function ldEnvConfig(cfg: FlagEnvConfig, meta: { version: number; updated
   };
 }
 
-/** Reads a LaunchDarkly-shaped environment config (or Flagwire's own) into Flagwire's. */
+/** Reads a LaunchDarkly-shaped environment config (or LaunchLightly's own) into LaunchLightly's. */
 export function fromLdEnvConfig(ld: any): FlagEnvConfig {
   const userTargets: Target[] = (ld.targets ?? []).filter((t: any) => (t.contextKind ?? 'user') === 'user')
     .map((t: any) => ({ contextKind: 'user', values: (t.values ?? []).map(String), variation: t.variation }));
@@ -68,7 +68,7 @@ export function fromLdEnvConfig(ld: any): FlagEnvConfig {
     } else targets.push({ contextKind: kind, values: (t.values ?? []).map(String), variation: t.variation });
   }
   for (const u of userTargets) if (!placed.has(u)) targets.push(u);
-  // Flagwire's own shape lists every kind in `targets`.
+  // LaunchLightly's own shape lists every kind in `targets`.
   for (const t of ld.targets ?? []) if ((t.contextKind ?? 'user') !== 'user') targets.push({ contextKind: t.contextKind, values: t.values ?? [], variation: t.variation });
   const serve = (s: any): Serve => {
     if (s?.rollout) {
@@ -117,8 +117,8 @@ export function ldFlag(f: any, projectKey: string, envs: { key: string; name: st
     archived: !!f.archived, ...(f.archived_at ? { archivedDate: f.archived_at } : {}),
     deprecated: !!f.deprecated,
     defaults: { onVariation: f.default_on ?? 0, offVariation: f.default_off ?? (f.kind === 'boolean' ? 1 : Math.max(0, n - 1)) },
-    // Flagwire's own names, kept for older scripts.
-    flagwireKind: f.kind, updatedAt: f.updated_at,
+    // LaunchLightly's own names, kept for older scripts.
+    launchlightlyKind: f.kind, updatedAt: f.updated_at,
     ...(f.migration_settings ? (({ contextKind, stageCount }) => ({ purpose: 'migration', migrationSettings: { contextKind, stageCount } }))(JSON.parse(f.migration_settings)) : {}),
   };
   if (envs) {
@@ -138,7 +138,7 @@ export function ldEnvironment(e: any, projectKey: string, apiKey = '') {
     defaultTtl: e.default_ttl ?? 0, secureMode: !!e.secure_mode, defaultTrackEvents: !!e.default_track_events,
     requireComments: !!e.require_comments, confirmChanges: !!e.confirm_changes, tags: JSON.parse(e.tags ?? '[]'), critical: !!e.critical,
     approvalSettings: approvalSettings(e.approval_settings),
-    // Flagwire's own names.
+    // LaunchLightly's own names.
     clientSideId: e.client_side_id, sdkKeyHint: e.sdk_key_hint, version: e.version,
   };
 }

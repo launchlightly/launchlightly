@@ -5,7 +5,7 @@ import { hubFor } from '../sdk/stream';
 import { createEnvironment, envJson } from './projects';
 import { actorOf, allowed, apiError, AppEnv, auditStmt, body, C, KEY_RE, projectByKey } from './util';
 
-// Copies one project from LaunchDarkly into Flagwire through LaunchDarkly's public REST API,
+// Copies one project from LaunchDarkly into LaunchLightly through LaunchDarkly's public REST API,
 // using an access token the admin supplies. The token is used for these reads only and is
 // never stored. Big (synced or unbounded) segments are created empty and reported, since
 // LaunchDarkly's API does not list their members.

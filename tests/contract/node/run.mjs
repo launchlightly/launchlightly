@@ -1,4 +1,4 @@
-// Contract test: LaunchDarkly's official Node.js server SDK against a running Flagwire.
+// Contract test: LaunchDarkly's official Node.js server SDK against a running LaunchLightly.
 // Run `npm run test:setup` first; it writes tests/contract/.state.json.
 import { readFileSync } from 'node:fs';
 import { init } from '@launchdarkly/node-server-sdk';

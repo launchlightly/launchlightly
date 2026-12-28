@@ -1,4 +1,4 @@
-package dev.flagwire.contract;
+package dev.launchlightly.contract;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
@@ -26,12 +26,12 @@ import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.annotation.Config;
 
-/** LaunchDarkly's Android SDK against Flagwire's mobile endpoints (prepare.mjs creates the project). */
+/** LaunchDarkly's Android SDK against LaunchLightly's mobile endpoints (prepare.mjs creates the project). */
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = 34)
 public class AndroidSdkTest {
   private static LDValue state() throws Exception {
-    return LDValue.parse(new String(Files.readAllBytes(new java.io.File(System.getProperty("flagwire.state")).toPath()), StandardCharsets.UTF_8));
+    return LDValue.parse(new String(Files.readAllBytes(new java.io.File(System.getProperty("launchlightly.state")).toPath()), StandardCharsets.UTF_8));
   }
 
   private static void api(LDValue s, String method, String path, String json) throws Exception {

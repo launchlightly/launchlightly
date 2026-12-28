@@ -1,5 +1,5 @@
 // Contract test for the edge payload: LaunchDarkly's Cloudflare server SDK reads flags from
-// Workers KV under `LD-Env-{client-side ID}`. Flagwire mirrors every change there, so a Worker
+// Workers KV under `LD-Env-{client-side ID}`. LaunchLightly mirrors every change there, so a Worker
 // that binds the same KV namespace can evaluate flags with no network call.
 // Run `npm run test:setup` first, with `npm run dev` running.
 import { readFileSync } from 'node:fs';

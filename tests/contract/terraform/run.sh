@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Runs LaunchDarkly's Terraform provider against a local Flagwire (npm run dev, plus
+# Runs LaunchDarkly's Terraform provider against a local LaunchLightly (npm run dev, plus
 # npm run test:setup). Applies main.tf, checks that a second plan has no changes,
 # checks the result through the API and an SDK, then destroys it.
 # Needs terraform and the provider binary: PROVIDER_DIR is where `go install` put it.
@@ -18,7 +18,7 @@ printf 'provider_installation {\n  dev_overrides {\n    "launchdarkly/launchdark
 export TF_CLI_CONFIG_FILE="$WORK/tf.rc" CHECKPOINT_DISABLE=1 TF_IN_AUTOMATION=1
 PK="tf-$(date +%s)"
 TOKEN="$(node token.mjs)"
-VARS=(-var "token=$TOKEN" -var "api_host=https://127.0.0.1:8443" -var "project_key=$PK" -var "member_email=$PK@flagwire.test" -state "$WORK/tf.tfstate")
+VARS=(-var "token=$TOKEN" -var "api_host=https://127.0.0.1:8443" -var "project_key=$PK" -var "member_email=$PK@launchlightly.test" -state "$WORK/tf.tfstate")
 
 echo "== apply"
 terraform apply -auto-approve -no-color "${VARS[@]}"

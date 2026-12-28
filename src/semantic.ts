@@ -1,6 +1,6 @@
 // A subset of LaunchDarkly's "semantic patch" instructions, applied to one environment's
 // targeting. Used by the REST API and by scheduled changes. Variations are referenced by
-// index (`variation: 0`), since Flagwire variations have no separate ids.
+// index (`variation: 0`), since LaunchLightly variations have no separate ids.
 
 import type { FlagEnvConfig, Rule, Serve } from './compile';
 import { ValidationError } from './compile';

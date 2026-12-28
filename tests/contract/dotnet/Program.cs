@@ -1,4 +1,4 @@
-// Contract test: LaunchDarkly's official .NET server SDK against a running Flagwire.
+// Contract test: LaunchDarkly's official .NET server SDK against a running LaunchLightly.
 // Run `npm run test:setup` first; it writes tests/contract/.state.json.
 using System.Text;
 using System.Text.Json;

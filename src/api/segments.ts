@@ -10,7 +10,7 @@ function segmentJson(r: any, projectKey = '', envKey = '') {
   const cfg = JSON.parse(r.config) as SegmentConfig;
   return {
     key: r.key, name: r.name, description: r.description, version: r.version, updatedAt: r.updated_at, ...cfg,
-    // Rules carry both Flagwire's `id` and LaunchDarkly's `_id`.
+    // Rules carry both LaunchLightly's `id` and LaunchDarkly's `_id`.
     rules: (cfg.rules ?? []).map((x) => ({ ...x, _id: x.id, clauses: x.clauses.map((cl) => ({ contextKind: 'user', ...cl, negate: !!cl.negate })) })),
     unbounded: !!r.unbounded, unboundedContextKind: r.unbounded_context_kind ?? 'user', memberCount: r.member_count ?? 0,
     // LaunchDarkly's field names for the same things.

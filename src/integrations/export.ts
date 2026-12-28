@@ -91,7 +91,7 @@ function segmentBatch(events: any[], cfg: any) {
     if (anonKind && keys[anonKind]) ids.anonymousId = keys[anonKind];
     if (keys[userKind]) { if (isAnonymous(ev) && !ids.anonymousId) ids.anonymousId = keys[userKind]; else ids.userId = keys[userKind]; }
     if (!ids.userId && !ids.anonymousId) continue;
-    const base = { ...ids, messageId: crypto.randomUUID(), timestamp: new Date(ev.creationDate ?? Date.now()).toISOString(), context: { library: { name: 'flagwire' } } };
+    const base = { ...ids, messageId: crypto.randomUUID(), timestamp: new Date(ev.creationDate ?? Date.now()).toISOString(), context: { library: { name: 'launchlightly' } } };
     if (ev.kind === 'feature' || ev.kind === 'debug') out.push({ ...base, type: 'track', event: 'Feature Flag Evaluated', properties: { flagKey: ev.key, variation: ev.variation, value: ev.value, version: ev.version, default: ev.default, reason: ev.reason } });
     else if (ev.kind === 'custom') out.push({ ...base, type: 'track', event: ev.key, properties: { ...(ev.data && typeof ev.data === 'object' && !Array.isArray(ev.data) ? ev.data : ev.data !== undefined ? { data: ev.data } : {}), ...(ev.metricValue !== undefined ? { metricValue: ev.metricValue } : {}) } });
     else if (ev.kind === 'identify') out.push({ ...base, type: 'identify', traits: attrsOf(ev) });
@@ -144,7 +144,7 @@ async function send(d: Dest, events: any[]): Promise<number> {
     case 'http': {
       const body = JSON.stringify({ project: d.projectKey, environment: d.envKey, sentAt: Date.now(), events });
       const headers: Record<string, string> = { 'Content-Type': 'application/json', 'User-Agent': 'LaunchLightly-DataExport/1' };
-      if (cfg.secret) headers['X-Flagwire-Signature'] = await hmac(cfg.secret, body);
+      if (cfg.secret) headers['X-LaunchLightly-Signature'] = await hmac(cfg.secret, body);
       const res = await fetch(cfg.url, { method: 'POST', headers, body, signal: AbortSignal.timeout(10_000) });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       await res.body?.cancel();

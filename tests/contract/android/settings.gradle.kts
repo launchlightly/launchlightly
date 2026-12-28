@@ -4,4 +4,4 @@ pluginManagement {
 dependencyResolutionManagement {
     repositories { google(); mavenCentral() }
 }
-rootProject.name = "flagwire-android-contract"
+rootProject.name = "launchlightly-android-contract"

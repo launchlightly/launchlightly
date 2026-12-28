@@ -1,4 +1,4 @@
-// Checks what Terraform made, through Flagwire's API and the Node.js server SDK.
+// Checks what Terraform made, through LaunchLightly's API and the Node.js server SDK.
 import { init } from '@launchdarkly/node-server-sdk';
 import { call, checker, quiet, S } from '../lib.mjs';
 
@@ -7,7 +7,7 @@ const { check, done } = checker('Terraform result');
 const project = await call(`/projects/${P}`);
 if (mode === '--gone') {
   check('destroy removed the project', project.status === 404);
-  const member = (await call('/members')).data.items.find((m) => m.email === `${P}@flagwire.test`);
+  const member = (await call('/members')).data.items.find((m) => m.email === `${P}@launchlightly.test`);
   check('destroy removed the team member', !member);
   const hooks = (await call('/webhooks')).data.items.filter((w) => w.url.endsWith(`/${P}`));
   const teams = (await call('/integrations/msteams')).data.items.filter((x) => x.name.startsWith(P));

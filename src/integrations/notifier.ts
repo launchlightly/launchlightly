@@ -154,8 +154,8 @@ export function subscriptionRequest(sub: any, row: AuditRow, origin: string) {
       const host = String(cfg.hostURL || 'https://api.datadoghq.com').replace(/\/$/, '');
       const text = cfg.hideMemberDetails ? title.slice(row.actor_name.length + 1) : title;
       return json(`${host}/api/v1/events`, {
-        title: text, text: detail || text, source_type_name: 'flagwire', alert_type: 'info', date_happened: Math.floor(row.at / 1000),
-        tags: ['flagwire', `kind:${row.resource_kind}`, ...(row.project_key ? [`project:${row.project_key}`] : []), ...(row.env_key ? [`environment:${row.env_key}`] : []), `key:${row.resource_key}`],
+        title: text, text: detail || text, source_type_name: 'launchlightly', alert_type: 'info', date_happened: Math.floor(row.at / 1000),
+        tags: ['launchlightly', `kind:${row.resource_kind}`, ...(row.project_key ? [`project:${row.project_key}`] : []), ...(row.env_key ? [`environment:${row.env_key}`] : []), `key:${row.resource_key}`],
       }, { 'DD-API-KEY': String(cfg.apiKey ?? '') });
     }
     default:

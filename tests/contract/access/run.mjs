@@ -1,7 +1,7 @@
 // Contract test for team features: custom roles (LaunchDarkly's policy language), teams,
 // approvals, comments required, and OpenID Connect single sign-on against a mock provider.
 // Single sign-on needs these in .dev.vars: OIDC_ISSUER=http://127.0.0.1:8798
-// OIDC_CLIENT_ID=flagwire-test OIDC_CLIENT_SECRET=test-client-secret OIDC_ALLOWED_DOMAINS=flagwire.test
+// OIDC_CLIENT_ID=launchlightly-test OIDC_CLIENT_SECRET=test-client-secret OIDC_ALLOWED_DOMAINS=launchlightly.test
 import { api, baseConfig, call, checker, flagOn, newProject, S } from '../lib.mjs';
 import { startOidc } from './oidc-mock.mjs';
 
@@ -13,7 +13,7 @@ for (const key of ['checkout', 'payments']) await api(`/flags/${P}`, { key, kind
 for (const e of ['production', 'test']) for (const f of ['checkout', 'payments']) await flagOn(P, e, f, baseConfig({ on: false }));
 
 const member = async (role, customRoles = []) => {
-  const r = await api('/members', [{ email: `${role}-${Math.random().toString(36).slice(2, 8)}-${t}@flagwire.test`, role, customRoles }]);
+  const r = await api('/members', [{ email: `${role}-${Math.random().toString(36).slice(2, 8)}-${t}@launchlightly.test`, role, customRoles }]);
   const m = r.items[0];
   const login = await fetch(`${S.base}/api/v2/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: m.email, password: m.temporaryPassword }) });
   return { ...m, cookie: (login.headers.get('set-cookie') ?? '').split(';')[0] };
@@ -102,7 +102,7 @@ if (!state.sso?.enabled) {
     const me = await (await fetch(`${S.base}/api/v2/auth/state`, { headers: { Cookie: session } })).json();
     return { location: cb.headers.get('location'), me };
   };
-  const email = `sso-${t}@flagwire.test`;
+  const email = `sso-${t}@launchlightly.test`;
   let res = await signIn({ sub: `u-${t}`, email, name: 'Sso Person' });
   check('first sign-in creates a reader', res.me.user?.email === email && res.me.user.role === 'reader', JSON.stringify(res));
   const id1 = res.me.user?.id;
@@ -110,9 +110,9 @@ if (!state.sso?.enabled) {
   check('the next sign-in finds the same member', res.me.user?.id === id1);
   res = await signIn({ sub: `x-${t}`, email: `someone-${t}@elsewhere.test` });
   check('other email domains are refused', !res.me.user && res.location.includes('sso-error'));
-  res = await signIn({ sub: `f-${t}`, email: `forged-${t}@flagwire.test`, forged: true });
+  res = await signIn({ sub: `f-${t}`, email: `forged-${t}@launchlightly.test`, forged: true });
   check('a token with a bad signature is refused', !res.me.user && decodeURIComponent(res.location).includes('signature'));
-  res = await signIn({ sub: `v-${t}`, email: `unverified-${t}@flagwire.test`, verified: false });
+  res = await signIn({ sub: `v-${t}`, email: `unverified-${t}@launchlightly.test`, verified: false });
   check('unverified emails are refused', !res.me.user);
   idp.server.close();
 }

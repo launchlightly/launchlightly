@@ -5,8 +5,8 @@ export class ApiError extends Error {
 export async function api<T = any>(path: string, opts: { method?: string; body?: unknown } = {}): Promise<T> {
   const res = await fetch(`/api/v2${path}`, {
     method: opts.method ?? (opts.body !== undefined ? 'POST' : 'GET'),
-    // The REST API answers in LaunchDarkly's shapes; the dashboard reads Flagwire's own.
-    headers: { 'X-Flagwire-Shape': 'internal', ...(opts.body !== undefined ? { 'Content-Type': 'application/json' } : {}) },
+    // The REST API answers in LaunchDarkly's shapes; the dashboard reads LaunchLightly's own.
+    headers: { 'X-LaunchLightly-Shape': 'internal', ...(opts.body !== undefined ? { 'Content-Type': 'application/json' } : {}) },
     body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
     credentials: 'same-origin',
   });

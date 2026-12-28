@@ -58,7 +58,7 @@ const audit = await call(`/auditlog?project=${P}&key=checkout-theme`, { auth: R 
 check('audit log names the token', audit.data.items.some((a) => a.actor.name.includes('API token') && a.comment === 'json patch test'));
 
 // ---- members and roles ----
-const member = await call('/members', { method: 'POST', body: { email: `reader-${P}@flagwire.test`, role: 'reader' } });
+const member = await call('/members', { method: 'POST', body: { email: `reader-${P}@launchlightly.test`, role: 'reader' } });
 check('member is added with a one-time password', member.status === 201 && member.data.temporaryPassword.length >= 10);
 const login = await fetch(`${S.base}/api/v2/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: member.data.email, password: member.data.temporaryPassword }) });
 const readerCookie = (login.headers.get('set-cookie') ?? '').split(';')[0];

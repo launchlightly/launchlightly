@@ -1,4 +1,4 @@
-module flagwire-contract-go
+module launchlightly-contract-go
 
 go 1.27.5
 

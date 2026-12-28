@@ -1,4 +1,4 @@
-// Contract test: LaunchDarkly's official Java server SDK against a running Flagwire.
+// Contract test: LaunchDarkly's official Java server SDK against a running LaunchLightly.
 // Run `npm run test:setup` first; it writes tests/contract/.state.json.
 import com.launchdarkly.sdk.ContextKind;
 import com.launchdarkly.sdk.EvaluationReason;
