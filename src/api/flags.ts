@@ -196,7 +196,7 @@ async function semanticPatch(c: C, p: any, f: any, b: any) {
     if (!e) return apiError(c, 404, 'Environment not found');
     const fe = await c.env.DB.prepare('SELECT config FROM flag_envs WHERE flag_id = ? AND env_id = ?').bind(f.id, e.id).first<any>();
     let after: FlagEnvConfig;
-    try { after = applyEnvInstructions(JSON.parse(fe.config), envLevel); } catch (x) {
+    try { after = applyEnvInstructions(JSON.parse(fe.config), envLevel, f.id); } catch (x) {
       if (x instanceof ValidationError) return apiError(c, 400, x.message);
       throw x;
     }

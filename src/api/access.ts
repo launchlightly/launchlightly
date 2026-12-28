@@ -258,7 +258,7 @@ export function registerAccessRoutes(app: Hono<AppEnv>) {
       if (!Array.isArray(b.instructions) || !b.instructions.length || b.instructions.some((i) => !(ENV_INSTRUCTIONS as readonly string[]).includes(i.kind))) {
         return apiError(c as C, 400, `instructions must use: ${ENV_INSTRUCTIONS.join(', ')}`);
       }
-      try { applyEnvInstructions(JSON.parse(fe.config), b.instructions); } catch (e) {
+      try { applyEnvInstructions(JSON.parse(fe.config), b.instructions, r.f.id); } catch (e) {
         if (e instanceof ValidationError) return apiError(c as C, 400, e.message);
         throw e;
       }
@@ -331,7 +331,7 @@ export function registerAccessRoutes(app: Hono<AppEnv>) {
     const fe = await c.env.DB.prepare('SELECT config, version FROM flag_envs WHERE flag_id = ? AND env_id = ?').bind(r!.f.id, r!.e.id).first<any>();
     let cfg: FlagEnvConfig;
     if (x.a.instructions) {
-      try { cfg = applyEnvInstructions(JSON.parse(fe.config), JSON.parse(x.a.instructions)); } catch (e) {
+      try { cfg = applyEnvInstructions(JSON.parse(fe.config), JSON.parse(x.a.instructions), r!.f.id); } catch (e) {
         if (e instanceof ValidationError) return apiError(c as C, 400, e.message);
         throw e;
       }

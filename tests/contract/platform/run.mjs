@@ -38,6 +38,12 @@ check('semantic patch reaches the SDK', (await client.variation('spike-flag', { 
   && (await client.variation('spike-flag', { kind: 'user', key: 'other' }, null)) === true);
 r = await sem([{ kind: 'removeTargets', contextKind: 'user', values: ['t-1'], variation: 1 }, { kind: 'addRule', clauses: [{ attribute: 'plan', op: 'in', values: ['free'] }], variation: 1, ruleId: 'free-plan' }]);
 check('semantic patch adds a rule', r.data.environments[E].rules.some((x) => x.id === 'free-plan'));
+const ids = (await call(`/flags/${P}/spike-flag`, { auth: W })).data.variations.map((v) => v._id);
+r = await sem([{ kind: 'updateOffVariation', variationId: ids[1] }, { kind: 'updateRuleVariationOrRollout', ruleId: 'free-plan', rolloutWeights: { [ids[0]]: 40000, [ids[1]]: 60000 } }]);
+check('semantic patch accepts variation ids', r.status === 200 && r.data.environments[E].offVariation === 1
+  && r.data.environments[E].rules.find((x) => x.id === 'free-plan').rollout.variations[1].weight === 60000, JSON.stringify(r.data?.message ?? ''));
+check('another flag\'s variation id is refused', (await sem([{ kind: 'updateOffVariation', variationId: 'nope-v0' }])).status === 400);
+r = await sem([{ kind: 'updateRuleVariationOrRollout', ruleId: 'free-plan', variationId: ids[1] }, { kind: 'updateOffVariation', variationId: ids[1] }]);
 check('unknown instruction is refused', (await sem([{ kind: 'doSomethingElse' }])).status === 400);
 
 r = await call(`/flags/${P}/checkout-theme`, { method: 'PATCH', auth: W, body: { comment: 'json patch test', patch: [
@@ -88,10 +94,18 @@ const live = (await call(`/live-events/${P}/${E}?since=0`, { auth: R })).data;
 check('live events show SDK events', live.items.length > 0, `mode ${live.eventsMode}`);
 client.close();
 
+// ---- segments that use segments ----
+const seg = (key, values) => call(`/segments/${P}/${E}/${key}`, { method: 'PUT', body: { name: key, rules: values ? [{ id: `${key}-r`, clauses: [{ attribute: 'segmentMatch', op: 'segmentMatch', values }] }] : [] } });
+await call(`/segments/${P}/${E}`, { method: 'POST', body: { key: 'inner', name: 'inner' } });
+await call(`/segments/${P}/${E}`, { method: 'POST', body: { key: 'outer', name: 'outer' } });
+check('a segment can use another segment', (await seg('outer', ['inner'])).status === 200);
+check('segments cannot form a loop', (await seg('inner', ['outer'])).status === 400);
+check('a used segment cannot be deleted', (await call(`/segments/${P}/${E}/inner`, { method: 'DELETE' })).status === 400);
+
 // ---- importer ----
 const fixture = await startFixture(8799);
-r = await call('/import/launchdarkly', { method: 'POST', body: { accessToken: 'api-ld-fixture-token', projectKey: 'shop', newProjectKey: `shop-${P}`, apiHost: 'http://127.0.0.1:8799' } });
-check('import reads the project', r.status === 201 && r.data.flags === 2 && r.data.segments === 2, JSON.stringify(r.data?.message ?? r.data?.warnings));
+r = await call('/import/launchdarkly', { method: 'POST', body: { accessToken: 'api-ld-fixture-token', projectKey: 'shop', newProjectKey: `shop-${P}`, apiHost: 'http://127.0.0.1:8799', sdkHost: 'http://127.0.0.1:8799', sdkKeys: { production: 'sdk-ld-fixture-production' } } });
+check('import reads the project', r.status === 201 && r.data.flags === 3 && r.data.segments === 3, JSON.stringify(r.data?.message ?? r.data?.warnings));
 check('import reports big segments created empty', (r.data.warnings ?? []).some((w) => w.includes('big')));
 check('bad LaunchDarkly token is reported', (await call('/import/launchdarkly', { method: 'POST', body: { accessToken: 'wrong', projectKey: 'shop', newProjectKey: `shop2-${P}`, apiHost: 'http://127.0.0.1:8799' } })).status === 400);
 fixture.close();
@@ -101,7 +115,15 @@ if (r.status === 201) {
   check('imported targets work', (await imported.variation('new-checkout', { kind: 'user', key: 'vip-1' }, null)) === true);
   check('imported rules work', (await imported.variation('new-checkout', { kind: 'user', key: 'x', country: 'NL' }, null)) === false);
   check('imported segments and prerequisites work', (await imported.variation('price-tier', { kind: 'user', key: 'vip-1' }, null)) === 'basic'
-    && (await imported.variation('price-tier', { kind: 'user', key: 'beta-1' }, null)) !== null);
+    && (await imported.variation('price-tier', { kind: 'user', key: 'vip-2' }, null)) === 'max'); // insiders -> beta
+  const sdk = await (await fetch(`${S.base}/sdk/latest-all`, { headers: { Authorization: r.data.sdkKeys.production } })).json();
+  check('import keeps each environment\'s flag salt', sdk.flags['new-checkout'].salt === 'new-checkout-production'
+    && (await (await fetch(`${S.base}/sdk/latest-all`, { headers: { Authorization: r.data.sdkKeys.staging } })).json()).flags['new-checkout'].salt === 'new-checkout-staging');
+  check('import keeps segment salts', sdk.segments.beta.salt === 'beta-salt' && sdk.segments.insiders.salt === 'insiders-salt');
+  check('import keeps segments that use segments', sdk.segments.insiders.rules[0].clauses[0].op === 'segmentMatch');
+  await call(`/flags/shop-${P}/new-checkout/environments/production/toggle`, { method: 'POST', body: { on: true, comment: 'edit after import' } });
+  check('an edit keeps the imported salt', (await (await fetch(`${S.base}/sdk/latest-all`, { headers: { Authorization: r.data.sdkKeys.production } })).json()).flags['new-checkout'].salt === 'new-checkout-production');
+  check('import keeps migration settings', sdk.flags['db-move'].migration?.checkRatio === 4);
   imported.close();
 }
 

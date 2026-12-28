@@ -116,9 +116,9 @@ function SegmentEditor({ project, envKey, segment, onClose, onSaved, readOnly }:
                   <Group key={ci} gap="xs" align="center">
                     <Text size="xs" fw={700} c="dimmed" w={34}>{ci ? 'AND' : 'IF'}</Text>
                     <TextInput w={90} aria-label="Context kind" value={cl.contextKind ?? 'user'} onChange={(e) => upd({ ...cl, contextKind: e.target.value })} />
-                    <TextInput w={110} aria-label="Attribute" value={cl.attribute} onChange={(e) => upd({ ...cl, attribute: e.target.value })} />
-                    <Pick w={160} aria-label="Operator" value={cl.op} onChange={(op) => upd({ ...cl, op })} data={OPERATORS.filter((o) => o.op !== 'segmentMatch').map((o) => ({ value: o.op, label: o.label }))} />
-                    <div style={{ flex: '1 1 160px' }}><ListInput value={cl.values.map(String)} onChange={(vs) => upd({ ...cl, values: numeric ? vs.map(Number) : vs })} placeholder="values" /></div>
+                    <TextInput w={110} aria-label="Attribute" value={cl.op === 'segmentMatch' ? '' : cl.attribute} disabled={cl.op === 'segmentMatch'} onChange={(e) => upd({ ...cl, attribute: e.target.value })} />
+                    <Pick w={160} aria-label="Operator" value={cl.op} onChange={(op) => upd({ ...cl, op, attribute: op === 'segmentMatch' ? 'segmentMatch' : cl.attribute === 'segmentMatch' ? 'key' : cl.attribute })} data={OPERATORS.map((o) => ({ value: o.op, label: o.label }))} />
+                    <div style={{ flex: '1 1 160px' }}><ListInput value={cl.values.map(String)} onChange={(vs) => upd({ ...cl, values: numeric ? vs.map(Number) : vs })} placeholder={cl.op === 'segmentMatch' ? 'segment keys' : 'values'} /></div>
                     <Checkbox label="not" checked={!!cl.negate} onChange={(e) => upd({ ...cl, negate: e.currentTarget.checked })} />
                     <ActionIcon variant="subtle" color="gray" aria-label="Remove condition" onClick={() => setRule(i, { ...r, clauses: r.clauses.filter((_, k) => k !== ci) })}>✕</ActionIcon>
                   </Group>

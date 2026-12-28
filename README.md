@@ -40,7 +40,7 @@ Self-hosted feature flags on Cloudflare Workers that work with LaunchDarkly's op
 | Scheduled changes | Turn a flag on or off at a set time, run by the environment's Durable Object alarm |
 | Flag Delivery v2 | `/sdk/poll` and `/sdk/stream` with full and incremental transfers, `basis` resume, and the client-side `/sdk/poll/eval` and `/sdk/stream/eval` paths. Checked with the Node.js SDK's new data system (`dataSystem: {}`) |
 | Edge SDK (Cloudflare) | Every change is mirrored to Workers KV under `LD-Env-{client-side ID}`, the key LaunchDarkly's Cloudflare SDK reads, so a Worker that binds the same KV namespace evaluates flags with no network call |
-| Import | Copy a project (environments, flags, segments) from LaunchDarkly with a read-only access token; big segments are created empty, because LaunchDarkly's API does not list their members |
+| Import | Copy a project (environments, flags, segments, migration settings) from LaunchDarkly with a read-only access token, keeping each environment's flag salts so percentage rollouts pick the same users. Segment salts are not in LaunchDarkly's REST API: give the environment's SDK key too if segments have percentage rules. Big segments are created empty, because LaunchDarkly's API does not list their members |
 
 ## Deploy
 
