@@ -1,7 +1,8 @@
+import { Button, Checkbox, Group, Progress, Radio, SimpleGrid, Stack, Table, Tabs, Text, TextInput } from '@mantine/core';
+import { Actions, DataTable, Dot, Empty, Modal, PageHeader, Panel, Pick, Pill, useAsync, useToast, varColor } from '../ui';
 import { useState } from 'react';
 import { ago, api, FlagSummary, fmtValue } from '../api';
 import { canWrite, PageProps } from '../nav';
-import { Modal, useAsync, useToast, varColor } from '../ui';
 
 interface Metric { key: string; name: string; description: string; kind: 'custom' | 'pageview' | 'click'; eventKey?: string; isNumeric: boolean; unit: string; successCriteria: string; urls: any[]; selector?: string }
 interface Treatment { name: string; variation: number; allocation: number; baseline: boolean }
@@ -28,27 +29,23 @@ function MetricForm({ project, onClose, onSaved }: { project: string; onClose: (
   };
   return (
     <Modal title="New metric" onClose={onClose}>
-      <div className="stack">
-        <div className="grid2">
-          <label className="field"><span>Name</span><input autoFocus value={m.name} onChange={(e) => setM({ ...m, name: e.target.value })} /></label>
-          <label className="field"><span>Kind</span><select value={m.kind} onChange={(e) => setM({ ...m, kind: e.target.value })}>
-            <option value="custom">Custom event (track() in code)</option><option value="pageview">Page view (browser)</option><option value="click">Click (browser)</option></select></label>
-        </div>
-        {m.kind === 'custom' && <div className="grid2">
-          <label className="field"><span>Event key</span><input className="mono" value={m.eventKey} onChange={(e) => setM({ ...m, eventKey: e.target.value })} /></label>
-          <label className="field"><span>Measures</span><select value={m.isNumeric ? 'n' : 'c'} onChange={(e) => setM({ ...m, isNumeric: e.target.value === 'n' })}>
-            <option value="c">Conversion (did it happen)</option><option value="n">Numeric value (average of metric values)</option></select></label>
-        </div>}
-        {m.kind !== 'custom' && <div className="grid2">
-          <label className="field"><span>URL match</span><select value={m.urlKind} onChange={(e) => setM({ ...m, urlKind: e.target.value })}>
-            <option value="substring">contains</option><option value="exact">is exactly</option><option value="canonical">is (ignoring query)</option><option value="regex">matches regex</option></select></label>
-          <label className="field"><span>URL</span><input value={m.url} onChange={(e) => setM({ ...m, url: e.target.value })} /></label>
-        </div>}
-        {m.kind === 'click' && <label className="field"><span>CSS selector</span><input className="mono" value={m.selector} onChange={(e) => setM({ ...m, selector: e.target.value })} placeholder=".buy-button" /></label>}
-        <label className="field"><span>Better when</span><select value={m.successCriteria} onChange={(e) => setM({ ...m, successCriteria: e.target.value })}>
-          <option value="HigherThanBaseline">higher</option><option value="LowerThanBaseline">lower</option></select></label>
-      </div>
-      <div className="modal-actions"><button onClick={onClose}>Cancel</button><button className="primary" disabled={!m.name} onClick={save}>Create metric</button></div>
+      <Stack>
+        <SimpleGrid cols={2}>
+          <TextInput label="Name" data-autofocus value={m.name} onChange={(e) => setM({ ...m, name: e.target.value })} />
+          <Pick label="Kind" value={m.kind} onChange={(kind) => setM({ ...m, kind })} data={[{ value: 'custom', label: 'Custom event (track() in code)' }, { value: 'pageview', label: 'Page view (browser)' }, { value: 'click', label: 'Click (browser)' }]} />
+        </SimpleGrid>
+        {m.kind === 'custom' && <SimpleGrid cols={2}>
+          <TextInput label="Event key" className="mono" value={m.eventKey} onChange={(e) => setM({ ...m, eventKey: e.target.value })} />
+          <Pick label="Measures" value={m.isNumeric ? 'n' : 'c'} onChange={(v) => setM({ ...m, isNumeric: v === 'n' })} data={[{ value: 'c', label: 'Conversion (did it happen)' }, { value: 'n', label: 'Numeric value (average of metric values)' }]} />
+        </SimpleGrid>}
+        {m.kind !== 'custom' && <SimpleGrid cols={2}>
+          <Pick label="URL match" value={m.urlKind} onChange={(urlKind) => setM({ ...m, urlKind })} data={[{ value: 'substring', label: 'contains' }, { value: 'exact', label: 'is exactly' }, { value: 'canonical', label: 'is (ignoring query)' }, { value: 'regex', label: 'matches regex' }]} />
+          <TextInput label="URL" value={m.url} onChange={(e) => setM({ ...m, url: e.target.value })} />
+        </SimpleGrid>}
+        {m.kind === 'click' && <TextInput label="CSS selector" className="mono" value={m.selector} onChange={(e) => setM({ ...m, selector: e.target.value })} placeholder=".buy-button" />}
+        <Pick label="Better when" value={m.successCriteria} onChange={(successCriteria) => setM({ ...m, successCriteria })} data={[{ value: 'HigherThanBaseline', label: 'higher' }, { value: 'LowerThanBaseline', label: 'lower' }]} />
+      </Stack>
+      <Actions><Button variant="default" onClick={onClose}>Cancel</Button><Button disabled={!m.name} onClick={save}>Create metric</Button></Actions>
     </Modal>
   );
 }
@@ -73,32 +70,29 @@ function ExperimentForm({ project, envKey, metrics, onClose, onSaved }: { projec
   };
   return (
     <Modal title="New experiment" onClose={onClose} wide>
-      <div className="stack">
-        <div className="grid2">
-          <label className="field"><span>Name</span><input autoFocus value={x.name} onChange={(e) => setX({ ...x, name: e.target.value })} /></label>
-          <label className="field"><span>Hypothesis</span><input value={x.hypothesis} onChange={(e) => setX({ ...x, hypothesis: e.target.value })} /></label>
-        </div>
-        <div className="grid2">
-          <label className="field"><span>Flag</span><select value={x.flagKey} onChange={(e) => { setX({ ...x, flagKey: e.target.value, ruleId: 'fallthrough' }); setAlloc({}); }}>
-            <option value="">Choose a flag…</option>{flags.data?.items.filter((f) => !f.archived).map((f) => <option key={f.key} value={f.key}>{f.name}</option>)}</select></label>
-          <label className="field"><span>Runs on</span><select value={x.ruleId} onChange={(e) => setX({ ...x, ruleId: e.target.value })}>
-            <option value="fallthrough">Default rule</option>{rules.map((r, i) => <option key={r.id} value={r.id}>Rule {i + 1}{r.description ? `: ${r.description}` : ''}</option>)}</select></label>
-        </div>
-        {flag && <div className="card stack"><b>Treatments</b>
+      <Stack>
+        <SimpleGrid cols={{ base: 1, sm: 2 }}>
+          <TextInput label="Name" data-autofocus value={x.name} onChange={(e) => setX({ ...x, name: e.target.value })} />
+          <TextInput label="Hypothesis" value={x.hypothesis} onChange={(e) => setX({ ...x, hypothesis: e.target.value })} />
+          <Pick label="Flag" placeholder="Choose a flag…" value={x.flagKey || null} data={(flags.data?.items ?? []).filter((f) => !f.archived).map((f) => ({ value: f.key, label: f.name }))}
+            onChange={(flagKey) => { setX({ ...x, flagKey, ruleId: 'fallthrough' }); setAlloc({}); }} />
+          <Pick label="Runs on" value={x.ruleId} onChange={(ruleId) => setX({ ...x, ruleId })}
+            data={[{ value: 'fallthrough', label: 'Default rule' }, ...rules.map((r, i) => ({ value: r.id, label: `Rule ${i + 1}${r.description ? `: ${r.description}` : ''}` }))]} />
+        </SimpleGrid>
+        {flag && <Panel title="Treatments" sub="Traffic left over gets the baseline and is not counted.">
           {flag.variations.map((v, i) => (
-            <div className="row" key={i}>
-              <span className="dot" style={{ background: varColor(i) }} /><span className="grow">{v.name || fmtValue(v.value)}</span>
-              <input type="number" min={0} max={100} style={{ width: 80 }} aria-label={`Allocation for ${fmtValue(v.value)}`} value={alloc[i] ?? 0} onChange={(e) => setAlloc({ ...alloc, [i]: Number(e.target.value) })} />%
-              <label className="row small"><input type="radio" name="baseline" checked={baseline === i} onChange={() => setBaseline(i)} /> baseline</label>
-            </div>))}
-          <p className="muted small">Traffic left over gets the baseline and is not counted.</p>
-        </div>}
-        <label className="field"><span>Metrics (the first one you tick is the primary metric)</span>
-          <div className="row wrap">{metrics.map((m) => <label key={m.key} className="row small"><input type="checkbox" checked={x.metrics.includes(m.key)}
-            onChange={(e) => setX({ ...x, metrics: e.target.checked ? [...x.metrics, m.key] : x.metrics.filter((k: string) => k !== m.key) })} />{m.name}</label>)}</div></label>
-        {metrics.length === 0 && <p className="muted small">Create a metric first.</p>}
-      </div>
-      <div className="modal-actions"><button onClick={onClose}>Cancel</button><button className="primary" disabled={!x.name || !flag || !x.metrics.length} onClick={save}>Create experiment</button></div>
+            <Group key={i} wrap="nowrap">
+              <Dot color={varColor(i)} /><Text style={{ flex: 1 }}>{v.name || fmtValue(v.value)}</Text>
+              <TextInput type="number" min={0} max={100} w={90} rightSection="%" aria-label={`Allocation for ${fmtValue(v.value)}`} value={alloc[i] ?? 0} onChange={(e) => setAlloc({ ...alloc, [i]: Number(e.target.value) })} />
+              <Radio name="baseline" label="baseline" checked={baseline === i} onChange={() => setBaseline(i)} />
+            </Group>))}
+        </Panel>}
+        <Checkbox.Group label="Metrics (the first one you tick is the primary metric)" value={x.metrics} onChange={(v) => setX({ ...x, metrics: v })}>
+          <Group mt="xs">{metrics.map((m) => <Checkbox key={m.key} value={m.key} label={m.name} />)}</Group>
+        </Checkbox.Group>
+        {metrics.length === 0 && <Text size="sm" c="dimmed">Create a metric first.</Text>}
+      </Stack>
+      <Actions><Button variant="default" onClick={onClose}>Cancel</Button><Button disabled={!x.name || !flag || !x.metrics.length} onClick={save}>Create experiment</Button></Actions>
     </Modal>
   );
 }
@@ -108,24 +102,22 @@ function Results({ project, envKey, x, metrics }: { project: string; envKey: str
   const res = useAsync(() => api<{ treatments: Arm[]; metric: Metric }>(`/projects/${project}/environments/${envKey}/experiments/${x.key}/results?metric=${metric}`), [x.key, metric, x.iteration, x.status]);
   const m = res.data?.metric;
   return (
-    <div className="stack">
-      <div className="row"><span className="small muted">Metric</span>
-        <select value={metric} onChange={(e) => setMetric(e.target.value)}>{x.metrics.map((k) => <option key={k} value={k}>{metrics.find((mm) => mm.key === k)?.name ?? k}{k === x.primaryMetric ? ' (primary)' : ''}</option>)}</select>
-        <button className="ghost" onClick={res.reload}>Refresh</button></div>
-      <table>
-        <thead><tr><th>Treatment</th><th>Exposed</th><th>{m?.isNumeric ? 'Mean' : 'Conversion rate'}</th><th>Change vs baseline (90% interval)</th><th>Chance to beat baseline</th><th>Chance to be best</th></tr></thead>
-        <tbody>{(res.data?.treatments ?? []).map((t) => (
-          <tr key={t.variation}>
-            <td><span className="dot" style={{ background: varColor(t.variation) }} /> <b>{t.name}</b>{t.baseline && <span className="muted small"> baseline</span>}</td>
-            <td>{t.exposures.toLocaleString()}</td>
-            <td>{m?.isNumeric ? (t.mean === null ? '–' : `${t.mean.toFixed(2)} ${m.unit}`) : `${pct(t.conversionRate)} (${t.conversions})`}</td>
-            <td>{t.relativeDifference ? `${pct(t.relativeDifference.median)} (${pct(t.relativeDifference.lower)} to ${pct(t.relativeDifference.upper)})` : '–'}</td>
-            <td>{pct(t.probabilityToBeatBaseline, 0)}</td>
-            <td><b>{pct(t.probabilityToBeBest, 0)}</b></td>
-          </tr>))}</tbody>
-      </table>
-      <p className="muted small">Bayesian results. Conversion metrics count contexts that converted after being exposed; numeric metrics average the values of contexts that sent the event.</p>
-    </div>
+    <Stack>
+      <Group align="flex-end"><Pick label="Metric" value={metric} onChange={setMetric} data={x.metrics.map((k) => ({ value: k, label: `${metrics.find((mm) => mm.key === k)?.name ?? k}${k === x.primaryMetric ? ' (primary)' : ''}` }))} />
+        <Button variant="subtle" onClick={res.reload}>Refresh</Button></Group>
+      <DataTable head={['Treatment', 'Exposed', m?.isNumeric ? 'Mean' : 'Conversion rate', 'Change vs baseline (90% interval)', 'Chance to beat baseline', 'Chance to be best']}>
+        {(res.data?.treatments ?? []).map((t) => (
+          <Table.Tr key={t.variation}>
+            <Table.Td><Group gap={6} wrap="nowrap"><Dot color={varColor(t.variation)} /><b>{t.name}</b>{t.baseline && <Text size="xs" c="dimmed">baseline</Text>}</Group></Table.Td>
+            <Table.Td>{t.exposures.toLocaleString()}</Table.Td>
+            <Table.Td>{m?.isNumeric ? (t.mean === null ? '–' : `${t.mean.toFixed(2)} ${m.unit}`) : `${pct(t.conversionRate)} (${t.conversions})`}</Table.Td>
+            <Table.Td>{t.relativeDifference ? `${pct(t.relativeDifference.median)} (${pct(t.relativeDifference.lower)} to ${pct(t.relativeDifference.upper)})` : '–'}</Table.Td>
+            <Table.Td>{pct(t.probabilityToBeatBaseline, 0)}</Table.Td>
+            <Table.Td><b>{pct(t.probabilityToBeBest, 0)}</b><Progress mt={4} size="sm" value={(t.probabilityToBeBest ?? 0) * 100} color={varColor(t.variation)} transitionDuration={500} /></Table.Td>
+          </Table.Tr>))}
+      </DataTable>
+      <Text size="sm" c="dimmed">Bayesian results. Conversion metrics count contexts that converted after being exposed; numeric metrics average the values of contexts that sent the event.</Text>
+    </Stack>
   );
 }
 
@@ -146,44 +138,43 @@ export function ExperimentsPage({ project, envKey, user }: PageProps) {
   };
   const current = xs.data?.items.find((x) => x.key === open);
   return (
-    <div className="stack">
-      <div className="spread">
-        <div><h1>Experiments</h1><div className="muted">Measure what a flag change does in <span className="dot" style={{ background: env?.color }} /> {env?.name}.</div></div>
-        {canWrite(user) && <button className="primary" onClick={() => setCreating(tab === 'metrics' ? 'metric' : 'experiment')}>{tab === 'metrics' ? 'New metric' : 'New experiment'}</button>}
+    <Stack gap="lg">
+      <PageHeader title="Experiments" sub={<>Measure what a flag change does in <Dot color={env?.color} /> {env?.name}.</>}
+        action={canWrite(user) && <Button onClick={() => setCreating(tab === 'metrics' ? 'metric' : 'experiment')}>{tab === 'metrics' ? 'New metric' : 'New experiment'}</Button>} />
+      <Tabs value={tab} onChange={(v) => v && setTab(v as typeof tab)}>
+        <Tabs.List><Tabs.Tab value="experiments">Experiments</Tabs.Tab><Tabs.Tab value="metrics">Metrics</Tabs.Tab></Tabs.List>
+      </Tabs>
+      <div className="page" key={tab}>
+        {tab === 'metrics' && <Panel flush>
+          {(metrics.data?.items.length ?? 0) === 0 ? <Empty loading={metrics.loading}>No metrics yet.</Empty> : <DataTable head={['Metric', 'Kind', 'Measures', 'Better when']}>
+            {metrics.data!.items.map((m) => <Table.Tr key={m.key}><Table.Td><b>{m.name}</b><Text size="xs" c="dimmed" className="mono">{m.key}</Text></Table.Td>
+              <Table.Td>{m.kind === 'custom' ? <>track(<span className="mono">{m.eventKey}</span>)</> : m.kind === 'pageview' ? 'Page view' : <>Click on <span className="mono">{m.selector}</span></>}</Table.Td>
+              <Table.Td>{m.isNumeric ? `Average value${m.unit ? ` (${m.unit})` : ''}` : 'Conversion'}</Table.Td>
+              <Table.Td>{m.successCriteria === 'LowerThanBaseline' ? 'lower' : 'higher'}</Table.Td></Table.Tr>)}
+          </DataTable>}
+        </Panel>}
+        {tab === 'experiments' && <Panel flush>
+          {(xs.data?.items.length ?? 0) === 0 ? <Empty loading={xs.loading}>No experiments in this environment yet.</Empty> : <DataTable head={['Experiment', 'Flag', 'Status', '']}>
+            {xs.data!.items.map((x) => <Table.Tr key={x.key} className="clickable" onClick={() => setOpen(x.key)}>
+              <Table.Td><b>{x.name}</b><Text size="sm" c="dimmed">{x.hypothesis}</Text></Table.Td>
+              <Table.Td className="mono">{x.flagKey}</Table.Td>
+              <Table.Td><Pill on={x.status === 'running'}>{x.status === 'running' ? `Running, iteration ${x.iteration}` : x.status === 'stopped' ? 'Stopped' : 'Not started'}</Pill>
+                {x.startedAt && <Text size="xs" c="dimmed">started {ago(x.startedAt)}</Text>}</Table.Td>
+              <Table.Td>{canWrite(user) && <Button size="xs" variant="light" onClick={(e) => { e.stopPropagation(); act(x, x.status === 'running' ? 'stop' : 'start'); }}>{x.status === 'running' ? 'Stop' : 'Start'}</Button>}</Table.Td>
+            </Table.Tr>)}
+          </DataTable>}
+        </Panel>}
       </div>
-      <div className="tabs" role="tablist">{(['experiments', 'metrics'] as const).map((t) => <button key={t} role="tab" aria-selected={tab === t} className={tab === t ? 'active' : ''} onClick={() => setTab(t)}>{t === 'metrics' ? 'Metrics' : 'Experiments'}</button>)}</div>
-      {tab === 'metrics' && <div className="card" style={{ padding: 0 }}>
-        {(metrics.data?.items.length ?? 0) === 0 ? <div className="empty">No metrics yet.</div> : <table>
-          <thead><tr><th>Metric</th><th>Kind</th><th>Measures</th><th>Better when</th></tr></thead>
-          <tbody>{metrics.data!.items.map((m) => <tr key={m.key}><td><b>{m.name}</b><div className="mono muted">{m.key}</div></td>
-            <td className="small">{m.kind === 'custom' ? <>track(<span className="mono">{m.eventKey}</span>)</> : m.kind === 'pageview' ? 'Page view' : <>Click on <span className="mono">{m.selector}</span></>}</td>
-            <td className="small">{m.isNumeric ? `Average value${m.unit ? ` (${m.unit})` : ''}` : 'Conversion'}</td>
-            <td className="small">{m.successCriteria === 'LowerThanBaseline' ? 'lower' : 'higher'}</td></tr>)}</tbody>
-        </table>}
-      </div>}
-      {tab === 'experiments' && <div className="card" style={{ padding: 0 }}>
-        {(xs.data?.items.length ?? 0) === 0 ? <div className="empty">No experiments in this environment yet.</div> : <table>
-          <thead><tr><th>Experiment</th><th>Flag</th><th>Status</th><th /></tr></thead>
-          <tbody>{xs.data!.items.map((x) => <tr key={x.key} className="clickable" onClick={() => setOpen(x.key)}>
-            <td><b>{x.name}</b><div className="muted small">{x.hypothesis}</div></td>
-            <td className="mono small">{x.flagKey}</td>
-            <td><span className={`pill ${x.status === 'running' ? 'on' : 'off'}`}>{x.status === 'running' ? `Running, iteration ${x.iteration}` : x.status === 'stopped' ? 'Stopped' : 'Not started'}</span>
-              {x.startedAt && <div className="muted small">started {ago(x.startedAt)}</div>}</td>
-            <td>{canWrite(user) && x.status !== 'running' && <button onClick={(e) => { e.stopPropagation(); act(x, 'start'); }}>Start</button>}
-              {canWrite(user) && x.status === 'running' && <button onClick={(e) => { e.stopPropagation(); act(x, 'stop'); }}>Stop</button>}</td>
-          </tr>)}</tbody>
-        </table>}
-      </div>}
       {current && <Modal title={current.name} onClose={() => setOpen('')} wide>
-        <p className="muted">{current.hypothesis}</p>
-        {current.iteration > 0 ? <Results project={project.key} envKey={envKey} x={current} metrics={metrics.data?.items ?? []} /> : <p>Start the experiment to see results.</p>}
-        <div className="modal-actions">
-          {canWrite(user) && current.status === 'running' && current.treatments.map((t) => <button key={t.variation} onClick={() => act(current, 'stop', t.variation)}>Ship {t.name}</button>)}
-          <button onClick={() => setOpen('')}>Close</button>
-        </div>
+        <Text c="dimmed" mb="sm">{current.hypothesis}</Text>
+        {current.iteration > 0 ? <Results project={project.key} envKey={envKey} x={current} metrics={metrics.data?.items ?? []} /> : <Text>Start the experiment to see results.</Text>}
+        <Actions>
+          {canWrite(user) && current.status === 'running' && current.treatments.map((t) => <Button key={t.variation} variant="light" onClick={() => act(current, 'stop', t.variation)}>Ship {t.name}</Button>)}
+          <Button variant="default" onClick={() => setOpen('')}>Close</Button>
+        </Actions>
       </Modal>}
       {creating === 'metric' && <MetricForm project={project.key} onClose={() => setCreating('')} onSaved={() => { setCreating(''); metrics.reload(); }} />}
       {creating === 'experiment' && <ExperimentForm project={project.key} envKey={envKey} metrics={metrics.data?.items ?? []} onClose={() => setCreating('')} onSaved={() => { setCreating(''); xs.reload(); }} />}
-    </div>
+    </Stack>
   );
 }

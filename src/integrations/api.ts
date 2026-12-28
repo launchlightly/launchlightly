@@ -74,7 +74,7 @@ function subscriptionJson(s: any, stats?: { ok: number; failed: number; lastOk: 
 
 function validateSubscription(key: string, cfg: any): string | null {
   const need = SUBSCRIPTION_KINDS[key];
-  if (!need) return `Flagwire can send audit log events to ${Object.keys(SUBSCRIPTION_KINDS).join(', ')}`;
+  if (!need) return `LaunchLightly can send audit log events to ${Object.keys(SUBSCRIPTION_KINDS).join(', ')}`;
   if (!cfg || typeof cfg !== 'object') return 'config is required';
   for (const k of need) if (!cfg[k]) return `config.${k} is required`;
   if (cfg.url !== undefined && !validUrl(cfg.url)) return 'config.url must be an http or https URL';

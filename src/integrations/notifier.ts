@@ -117,7 +117,7 @@ export class Notifier extends DurableObject<Env> {
 /** LaunchDarkly's webhook request: the audit entry as JSON, signed with X-LD-Signature when there is a secret. */
 export async function webhookRequest(hook: any, row: AuditRow, origin: string) {
   const body = JSON.stringify(ldAuditEntry(row, origin));
-  const headers: Record<string, string> = { 'Content-Type': 'application/json', 'User-Agent': 'Flagwire-Webhook/1' };
+  const headers: Record<string, string> = { 'Content-Type': 'application/json', 'User-Agent': 'LaunchLightly-Webhook/1' };
   if (hook.secret) headers['X-LD-Signature'] = await hmac(hook.secret, body);
   if (hook.bearer_token) headers.Authorization = `Bearer ${hook.bearer_token}`;
   return { url: hook.url as string, headers, body };
@@ -129,15 +129,15 @@ export function subscriptionRequest(sub: any, row: AuditRow, origin: string) {
   const { title, detail } = sentenceOf(row);
   const link = ldAuditEntry(row, origin)._links.site.href;
   const json = (url: string, body: unknown, extra: Record<string, string> = {}) =>
-    ({ url, headers: { 'Content-Type': 'application/json', 'User-Agent': 'Flagwire/1', ...extra }, body: JSON.stringify(body) });
+    ({ url, headers: { 'Content-Type': 'application/json', 'User-Agent': 'LaunchLightly/1', ...extra }, body: JSON.stringify(body) });
   switch (sub.integration_key) {
     case 'slack':
       return json(cfg.url, {
         text: title,
-        blocks: [{ type: 'section', text: { type: 'mrkdwn', text: `*${escapeSlack(title)}*${detail ? `\n${escapeSlack(detail)}` : ''}${link ? `\n<${link}|Open in Flagwire>` : ''}` } }],
+        blocks: [{ type: 'section', text: { type: 'mrkdwn', text: `*${escapeSlack(title)}*${detail ? `\n${escapeSlack(detail)}` : ''}${link ? `\n<${link}|Open in LaunchLightly>` : ''}` } }],
       });
     case 'mattermost':
-      return json(cfg.url, { text: `**${title}**${detail ? `\n${detail}` : ''}${link ? `\n[Open in Flagwire](${link})` : ''}`, username: 'Flagwire' });
+      return json(cfg.url, { text: `**${title}**${detail ? `\n${detail}` : ''}${link ? `\n[Open in LaunchLightly](${link})` : ''}`, username: 'LaunchLightly' });
     case 'msteams':
       return json(cfg.url, {
         type: 'message',
@@ -146,7 +146,7 @@ export function subscriptionRequest(sub: any, row: AuditRow, origin: string) {
           content: {
             $schema: 'http://adaptivecards.io/schemas/adaptive-card.json', type: 'AdaptiveCard', version: '1.4',
             body: [{ type: 'TextBlock', text: title, weight: 'Bolder', wrap: true }, ...(detail ? [{ type: 'TextBlock', text: detail, wrap: true }] : [])],
-            actions: link ? [{ type: 'Action.OpenUrl', title: 'Open in Flagwire', url: link }] : [],
+            actions: link ? [{ type: 'Action.OpenUrl', title: 'Open in LaunchLightly', url: link }] : [],
           },
         }],
       });

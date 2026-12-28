@@ -1,6 +1,7 @@
+import { Button, Group, Table, Text, TextInput } from '@mantine/core';
+import { DataTable, Panel, Pick, Pill, useAsync, useToast } from '../ui';
 import { useState } from 'react';
 import { api, fmtDate } from '../api';
-import { useAsync, useToast } from '../ui';
 
 export function Schedule({ project, envKey, flagKey, readOnly }: { project: string; envKey: string; flagKey: string; readOnly: boolean }) {
   const toast = useToast();
@@ -18,25 +19,24 @@ export function Schedule({ project, envKey, flagKey, readOnly }: { project: stri
   };
   const items = list.data?.items ?? [];
   return (
-    <div className="card stack">
-      <h3>Scheduled changes</h3>
-      {!readOnly && <form className="row wrap" onSubmit={add}>
-        <select value={action} onChange={(e) => setAction(e.target.value as any)} aria-label="Scheduled action">
-          <option value="turnFlagOn">Turn on</option><option value="turnFlagOff">Turn off</option>
-        </select>
-        <input type="datetime-local" value={when} onChange={(e) => setWhen(e.target.value)} required aria-label="When" />
-        <input placeholder="Comment (optional)" value={comment} onChange={(e) => setComment(e.target.value)} />
-        <button>Schedule</button>
+    <Panel title="Scheduled changes">
+      {!readOnly && <form onSubmit={add}>
+        <Group>
+          <Pick aria-label="Scheduled action" w={140} value={action} onChange={(v) => setAction(v as any)} data={[{ value: 'turnFlagOn', label: 'Turn on' }, { value: 'turnFlagOff', label: 'Turn off' }]} />
+          <TextInput type="datetime-local" value={when} onChange={(e) => setWhen(e.target.value)} required aria-label="When" />
+          <TextInput aria-label="Schedule comment" placeholder="Comment (optional)" value={comment} onChange={(e) => setComment(e.target.value)} />
+          <Button type="submit" variant="default">Schedule</Button>
+        </Group>
       </form>}
-      {items.length === 0 && <p className="muted small">Nothing scheduled.</p>}
-      {items.length > 0 && <table><tbody>{items.map((s) => (
-        <tr key={s._id}>
-          <td className="small">{fmtDate(s.executionDate)}</td>
-          <td className="small">{s.instructions.map((i: any) => i.kind === 'turnFlagOn' ? 'Turn on' : i.kind === 'turnFlagOff' ? 'Turn off' : i.kind).join(', ')}{s.comment && <span className="muted"> · {s.comment}</span>}</td>
-          <td><span className={`pill ${s.status === 'done' ? 'on' : 'off'}`}>{s.status}</span>{s.result && <div className="danger-text small">{s.result}</div>}</td>
-          <td>{s.status === 'pending' && !readOnly && <button className="ghost" onClick={async () => { await api(`${base}/${s._id}`, { method: 'DELETE' }); list.reload(); }}>Cancel</button>}</td>
-        </tr>
-      ))}</tbody></table>}
-    </div>
+      {items.length === 0 && <Text size="sm" c="dimmed">Nothing scheduled.</Text>}
+      {items.length > 0 && <DataTable min={480}>{items.map((s) => (
+        <Table.Tr key={s._id}>
+          <Table.Td>{fmtDate(s.executionDate)}</Table.Td>
+          <Table.Td>{s.instructions.map((i: any) => i.kind === 'turnFlagOn' ? 'Turn on' : i.kind === 'turnFlagOff' ? 'Turn off' : i.kind).join(', ')}{s.comment && <Text span c="dimmed"> · {s.comment}</Text>}</Table.Td>
+          <Table.Td><Pill on={s.status === 'done'}>{s.status}</Pill>{s.result && <Text size="sm" c="red">{s.result}</Text>}</Table.Td>
+          <Table.Td>{s.status === 'pending' && !readOnly && <Button variant="subtle" color="gray" size="compact-sm" onClick={async () => { await api(`${base}/${s._id}`, { method: 'DELETE' }); list.reload(); }}>Cancel</Button>}</Table.Td>
+        </Table.Tr>
+      ))}</DataTable>}
+    </Panel>
   );
 }

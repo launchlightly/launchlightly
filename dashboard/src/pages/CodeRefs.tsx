@@ -1,5 +1,6 @@
+import { Anchor, Code, Stack, Text } from '@mantine/core';
+import { Empty, Panel, useAsync } from '../ui';
 import { ago, api } from '../api';
-import { useAsync } from '../ui';
 
 interface Ref { path: string; startingLineNumber: number; lines: string }
 interface Repo { name: string; sourceLink: string; hunkUrlTemplate: string; branch: string; head: string; syncTime: number; hunkCount: number; fileCount: number; references: Ref[] }
@@ -12,23 +13,21 @@ export function CodeRefs({ project, flagKey }: { project: string; flagKey: strin
     ? r.hunkUrlTemplate.replace('${sha}', r.head).replace('${filePath}', ref.path).replace('${lineNumber}', String(ref.startingLineNumber)).replace('${branchName}', r.branch)
     : '';
   return (
-    <div className="stack">
-      {repos.length === 0 && <div className="card empty">No code references reported yet. Run LaunchDarkly's ld-find-code-refs with --baseUri pointing at this server.</div>}
+    <Stack className="rise">
+      {repos.length === 0 && <Panel flush><Empty loading={data.loading}>No code references reported yet. Run LaunchDarkly's ld-find-code-refs with --baseUri pointing at this server.</Empty></Panel>}
       {repos.map((r) => (
-        <div className="card stack" key={r.name}>
-          <div className="spread"><b>{r.sourceLink ? <a href={r.sourceLink} target="_blank" rel="noreferrer">{r.name}</a> : r.name}</b>
-            <span className="muted small">{r.branch} · {r.fileCount} files, {r.hunkCount} places · scanned {ago(r.syncTime)}</span></div>
+        <Panel key={r.name} title={r.sourceLink ? <Anchor href={r.sourceLink} target="_blank" rel="noreferrer">{r.name}</Anchor> : r.name} sub={`${r.branch} · ${r.fileCount} files, ${r.hunkCount} places · scanned ${ago(r.syncTime)}`}>
           {r.references.map((ref, i) => (
-            <div key={i} className="stack small">
-              <div className="mono">{hunkLink(r, ref) ? <a href={hunkLink(r, ref)} target="_blank" rel="noreferrer">{ref.path}:{ref.startingLineNumber}</a> : `${ref.path}:${ref.startingLineNumber}`}</div>
-              <pre className="code">{ref.lines}</pre>
+            <div key={i}>
+              <Text size="sm" className="mono">{hunkLink(r, ref) ? <Anchor href={hunkLink(r, ref)} target="_blank" rel="noreferrer">{ref.path}:{ref.startingLineNumber}</Anchor> : `${ref.path}:${ref.startingLineNumber}`}</Text>
+              <Code block>{ref.lines}</Code>
             </div>
           ))}
-        </div>
+        </Panel>
       ))}
-      {(data.data?.extinctions.length ?? 0) > 0 && <div className="card stack"><b>Removed from code</b>
-        {data.data!.extinctions.map((x, i) => <div key={i} className="small">{x.repoName} @ <span className="mono">{x.revision.slice(0, 8)}</span>: {x.message.trim()} <span className="muted">{ago(x.time)}</span></div>)}
-      </div>}
-    </div>
+      {(data.data?.extinctions.length ?? 0) > 0 && <Panel title="Removed from code">
+        {data.data!.extinctions.map((x, i) => <Text key={i} size="sm">{x.repoName} @ <span className="mono">{x.revision.slice(0, 8)}</span>: {x.message.trim()} <Text span c="dimmed">{ago(x.time)}</Text></Text>)}
+      </Panel>}
+    </Stack>
   );
 }

@@ -1,61 +1,66 @@
 import { useEffect, useMemo, useState } from 'react';
+import { ActionIcon, Affix, Anchor, Badge, Button, Checkbox, Fieldset, Group, Paper, Progress, SimpleGrid, Stack, Tabs, Text, Textarea, TextInput, Title, Transition } from '@mantine/core';
 import { CodeRefs } from './CodeRefs';
 import { FlagTriggers } from './Integrations';
 import { FlagRelease } from './Release';
 import { ago, api, Clause, EnvConfig, Flag, FlagSummary, fmtValue, newRuleId, OPERATORS, Rule, Serve, Variation } from '../api';
 import { canWrite, go, PageProps } from '../nav';
-import { ListInput, Modal, Switch, useAsync, useToast, VarBadge } from '../ui';
+import { Actions, Dot, Empty, Json, ListInput, Modal, Panel, Pick, Pill, Switch, useAsync, useToast, VarBadge, varColor } from '../ui';
 import { AuditList } from './Audit';
 import { FlagInsights } from './Insights';
 import { Schedule } from './Schedule';
 
 const clone = <T,>(v: T): T => JSON.parse(JSON.stringify(v));
 const strip = (c: EnvConfig) => { const { _version, lastModified, ...rest } = c as any; return rest as EnvConfig; };
+const varLabel = (v: Variation, i: number) => `${i + 1}. ${v.name ? `${v.name} (${fmtValue(v.value)})` : fmtValue(v.value)}`;
+/** A fieldset with no border, so that "disabled" reaches every control inside. */
+const Lock = ({ disabled, children }: { disabled: boolean; children: React.ReactNode }) => <Fieldset variant="unstyled" disabled={disabled} m={0} p={0}>{children}</Fieldset>;
+const Word = ({ children }: { children: React.ReactNode }) => <Text size="xs" fw={700} c="dimmed">{children}</Text>;
 
-function VariationSelect({ value, variations, onChange, allowNone }: { value: number | null | undefined; variations: Variation[]; onChange: (v: number | null) => void; allowNone?: boolean }) {
-  return (
-    <select value={value ?? ''} onChange={(e) => onChange(e.target.value === '' ? null : Number(e.target.value))}>
-      {allowNone && <option value="">No variation (SDK default value)</option>}
-      {variations.map((v, i) => <option key={i} value={i}>{i + 1}. {v.name ? `${v.name} (${fmtValue(v.value)})` : fmtValue(v.value)}</option>)}
-    </select>
-  );
+function VariationSelect({ value, variations, onChange, allowNone, disabled }: { value: number | null | undefined; variations: Variation[]; onChange: (v: number | null) => void; allowNone?: boolean; disabled?: boolean }) {
+  return <Pick aria-label="Variation" w={260} disabled={disabled} value={value === null || value === undefined ? 'none' : String(value)} onChange={(v) => onChange(v === 'none' ? null : Number(v))}
+    data={[...(allowNone ? [{ value: 'none', label: 'No variation (SDK default value)' }] : []), ...variations.map((v, i) => ({ value: String(i), label: varLabel(v, i) }))]} />;
 }
 
 function ServeEditor({ serve, variations, onChange, readOnly }: { serve: Serve; variations: Variation[]; onChange: (s: Serve) => void; readOnly: boolean }) {
   const isRollout = !!serve.rollout;
   const weights = variations.map((_, i) => serve.rollout?.variations.find((w) => w.variation === i)?.weight ?? 0);
   const total = weights.reduce((a, b) => a + b, 0);
+  const pick = (value: string) => {
+    if (value === 'rollout') {
+      const even = Math.floor(100000 / variations.length);
+      onChange({ rollout: { variations: variations.map((_, i) => ({ variation: i, weight: i === 0 ? 100000 - even * (variations.length - 1) : even })), bucketBy: 'key' } });
+    } else onChange({ variation: Number(value) });
+  };
   return (
-    <fieldset disabled={readOnly} style={{ border: 0, padding: 0, margin: 0 }}>
-      <div className="serve">
-        <span className="muted">Serve</span>
-        <select value={isRollout ? 'rollout' : String(serve.variation ?? 0)} onChange={(e) => {
-          if (e.target.value === 'rollout') {
-            const even = Math.floor(100000 / variations.length);
-            onChange({ rollout: { variations: variations.map((_, i) => ({ variation: i, weight: i === 0 ? 100000 - even * (variations.length - 1) : even })), bucketBy: 'key' } });
-          } else onChange({ variation: Number(e.target.value) });
-        }}>
-          {variations.map((v, i) => <option key={i} value={i}>{i + 1}. {v.name ? `${v.name} (${fmtValue(v.value)})` : fmtValue(v.value)}</option>)}
-          <option value="rollout">A percentage rollout</option>
-        </select>
-      </div>
+    <Stack gap="xs">
+      <Group gap="sm">
+        <Word>SERVE</Word>
+        <Pick aria-label="Serve" w={260} disabled={readOnly} value={isRollout ? 'rollout' : String(serve.variation ?? 0)} onChange={pick}
+          data={[...variations.map((v, i) => ({ value: String(i), label: varLabel(v, i) })), { value: 'rollout', label: 'A percentage rollout' }]} />
+      </Group>
       {isRollout && (
-        <div className="rollout" style={{ marginTop: 8 }}>
-          {variations.map((v, i) => (
-            <label key={i}><VarBadge i={i} />
-              <input type="number" min={0} max={100} step={0.001} aria-label={`Percent for variation ${i + 1}`} value={weights[i] / 1000}
-                onChange={(e) => {
-                  const w = Math.round(Number(e.target.value) * 1000);
-                  onChange({ rollout: { ...serve.rollout!, variations: variations.map((_, j) => ({ variation: j, weight: j === i ? w : weights[j] })) } });
-                }} />%
-            </label>
-          ))}
-          <label>by <input style={{ width: 110 }} value={serve.rollout!.bucketBy ?? 'key'} onChange={(e) => onChange({ rollout: { ...serve.rollout!, bucketBy: e.target.value } })} /></label>
-          <label>kind <input style={{ width: 90 }} value={serve.rollout!.contextKind ?? 'user'} onChange={(e) => onChange({ rollout: { ...serve.rollout!, contextKind: e.target.value } })} /></label>
-          <span className={total === 100000 ? 'muted small' : 'danger-text small'}>{total / 1000}% of 100%</span>
-        </div>
+        <Stack gap="xs" className="page">
+          <Group gap="md">
+            {variations.map((_, i) => (
+              <Group key={i} gap={6} wrap="nowrap"><VarBadge i={i} />
+                <TextInput type="number" w={90} min={0} max={100} step={0.001} disabled={readOnly} aria-label={`Percent for variation ${i + 1}`} value={weights[i] / 1000} rightSection="%"
+                  onChange={(e) => {
+                    const w = Math.round(Number(e.target.value) * 1000);
+                    onChange({ rollout: { ...serve.rollout!, variations: variations.map((_, j) => ({ variation: j, weight: j === i ? w : weights[j] })) } });
+                  }} />
+              </Group>
+            ))}
+            <Group gap={6} wrap="nowrap"><Text size="sm">by</Text><TextInput w={110} disabled={readOnly} aria-label="Bucket by" value={serve.rollout!.bucketBy ?? 'key'} onChange={(e) => onChange({ rollout: { ...serve.rollout!, bucketBy: e.target.value } })} /></Group>
+            <Group gap={6} wrap="nowrap"><Text size="sm">kind</Text><TextInput w={100} disabled={readOnly} aria-label="Rollout context kind" value={serve.rollout!.contextKind ?? 'user'} onChange={(e) => onChange({ rollout: { ...serve.rollout!, contextKind: e.target.value } })} /></Group>
+            <Text size="sm" c={total === 100000 ? 'dimmed' : 'red'}>{total / 1000}% of 100%</Text>
+          </Group>
+          <Progress.Root size="lg" radius="xl" transitionDuration={350}>
+            {weights.map((w, i) => <Progress.Section key={i} value={w / 1000} color={varColor(i)} />)}
+          </Progress.Root>
+        </Stack>
       )}
-    </fieldset>
+    </Stack>
   );
 }
 
@@ -65,22 +70,18 @@ function ClauseRow({ clause, onChange, onRemove, segments, first }: { clause: Cl
   const values = clause.values.map(String);
   const setValues = (vs: string[]) => onChange({ ...clause, values: opDef?.numeric ? vs.map(Number) : vs });
   return (
-    <>
-      {!first && <div className="and">AND</div>}
-      <input aria-label="Context kind" value={clause.contextKind ?? 'user'} disabled={isSeg} onChange={(e) => onChange({ ...clause, contextKind: e.target.value })} />
-      <input aria-label="Attribute" placeholder="attribute, e.g. email" value={isSeg ? '' : clause.attribute} disabled={isSeg} onChange={(e) => onChange({ ...clause, attribute: e.target.value })} />
-      <select aria-label="Operator" value={clause.op} onChange={(e) => onChange({ ...clause, op: e.target.value, attribute: e.target.value === 'segmentMatch' ? 'segmentMatch' : clause.attribute === 'segmentMatch' ? 'key' : clause.attribute })}>
-        {OPERATORS.map((o) => <option key={o.op} value={o.op}>{o.label}</option>)}
-      </select>
+    <div className="clause">
+      <Word>{first ? 'IF' : 'AND'}</Word>
+      <TextInput aria-label="Context kind" value={clause.contextKind ?? 'user'} disabled={isSeg} onChange={(e) => onChange({ ...clause, contextKind: e.target.value })} />
+      <TextInput aria-label="Attribute" placeholder="attribute, e.g. email" value={isSeg ? '' : clause.attribute} disabled={isSeg} onChange={(e) => onChange({ ...clause, attribute: e.target.value })} />
+      <Pick aria-label="Operator" value={clause.op} data={OPERATORS.map((o) => ({ value: o.op, label: o.label }))}
+        onChange={(op) => onChange({ ...clause, op, attribute: op === 'segmentMatch' ? 'segmentMatch' : clause.attribute === 'segmentMatch' ? 'key' : clause.attribute })} />
       {isSeg && segments.length > 0
-        ? <select aria-label="Segment" value={values[0] ?? ''} onChange={(e) => setValues([e.target.value])}>
-            <option value="" disabled>Pick a segment</option>
-            {segments.map((s) => <option key={s} value={s}>{s}</option>)}
-          </select>
-        : <ListInput rows={1} value={values} onChange={setValues} placeholder={isSeg ? 'segment keys' : 'values, comma separated'} />}
-      <label className="row small"><input type="checkbox" checked={!!clause.negate} onChange={(e) => onChange({ ...clause, negate: e.target.checked })} /> not</label>
-      <button className="ghost" type="button" aria-label="Remove condition" onClick={onRemove}>✕</button>
-    </>
+        ? <Pick aria-label="Segment" placeholder="Pick a segment" value={values[0] ?? null} data={segments} onChange={(v) => setValues([v])} />
+        : <ListInput value={values} onChange={setValues} placeholder={isSeg ? 'segment keys' : 'values, comma separated'} />}
+      <Checkbox label="not" checked={!!clause.negate} onChange={(e) => onChange({ ...clause, negate: e.currentTarget.checked })} />
+      <ActionIcon variant="subtle" color="gray" aria-label="Remove condition" onClick={onRemove}>✕</ActionIcon>
+    </div>
   );
 }
 
@@ -89,28 +90,28 @@ function RuleEditor({ rule, index, count, variations, segments, readOnly, onChan
   onChange: (r: Rule) => void; onRemove: () => void; onMove: (d: -1 | 1) => void;
 }) {
   return (
-    <div className="rule">
-      <div className="spread" style={{ marginBottom: 8 }}>
-        <input placeholder={`Rule ${index + 1} description (optional)`} value={rule.description ?? ''} disabled={readOnly}
-          onChange={(e) => onChange({ ...rule, description: e.target.value })} style={{ fontWeight: 600, minWidth: 260 }} />
-        {!readOnly && <div className="row">
-          <button className="ghost" type="button" disabled={index === 0} onClick={() => onMove(-1)} aria-label="Move rule up">↑</button>
-          <button className="ghost" type="button" disabled={index === count - 1} onClick={() => onMove(1)} aria-label="Move rule down">↓</button>
-          <button className="ghost" type="button" onClick={onRemove}>Delete rule</button>
-        </div>}
-      </div>
-      <fieldset disabled={readOnly} style={{ border: 0, padding: 0, margin: 0 }}>
-        <div className="clause">
+    <div className="rule page">
+      <Lock disabled={readOnly}>
+        <Stack gap="sm">
+          <Group justify="space-between">
+            <TextInput variant="filled" aria-label="Rule description" w={300} placeholder={`Rule ${index + 1} description (optional)`} value={rule.description ?? ''} disabled={readOnly}
+              onChange={(e) => onChange({ ...rule, description: e.target.value })} />
+            {!readOnly && <Group gap={4}>
+              <ActionIcon variant="subtle" color="gray" disabled={index === 0} onClick={() => onMove(-1)} aria-label="Move rule up">↑</ActionIcon>
+              <ActionIcon variant="subtle" color="gray" disabled={index === count - 1} onClick={() => onMove(1)} aria-label="Move rule down">↓</ActionIcon>
+              <Button variant="subtle" color="red" size="compact-sm" onClick={onRemove}>Delete rule</Button>
+            </Group>}
+          </Group>
           {rule.clauses.map((c, i) => (
             <ClauseRow key={i} first={i === 0} clause={c} segments={segments}
               onChange={(nc) => onChange({ ...rule, clauses: rule.clauses.map((x, j) => (j === i ? nc : x)) })}
               onRemove={() => onChange({ ...rule, clauses: rule.clauses.filter((_, j) => j !== i) })} />
           ))}
-        </div>
-        <button type="button" className="link small" onClick={() => onChange({ ...rule, clauses: [...rule.clauses, { contextKind: 'user', attribute: 'key', op: 'in', values: [] }] })}>+ Add condition</button>
-      </fieldset>
-      <ServeEditor serve={rule} variations={variations} readOnly={readOnly}
-        onChange={(s) => onChange({ id: rule.id, description: rule.description, clauses: rule.clauses, ...s })} />
+          {!readOnly && <div><Button variant="subtle" size="compact-sm" onClick={() => onChange({ ...rule, clauses: [...rule.clauses, { contextKind: 'user', attribute: 'key', op: 'in', values: [] }] })}>+ Add condition</Button></div>}
+          <ServeEditor serve={rule} variations={variations} readOnly={readOnly}
+            onChange={(s) => onChange({ id: rule.id, description: rule.description, clauses: rule.clauses, ...s })} />
+        </Stack>
+      </Lock>
     </div>
   );
 }
@@ -157,96 +158,91 @@ function Targeting({ flag, envKey, project, readOnly, allFlags, segments, onSave
   const [newKind, setNewKind] = useState('');
 
   return (
-    <div className="stack">
-      <div className="card">
-        <div className="spread">
-          <div className="row"><Switch label="Flag on or off" on={cfg.on} disabled={readOnly} onChange={(on) => set({ on })} />
-            <b>{cfg.on ? 'On: targeting below decides what each context gets' : 'Off: everyone gets the off variation'}</b></div>
-          <span className="muted small">Version {original._version} · changed {original.lastModified ? ago(original.lastModified) : 'never'}</span>
-        </div>
-      </div>
+    <Stack className="rise">
+      <Panel className={cfg.on ? 'live' : ''}>
+        <Group justify="space-between">
+          <Group><Switch label="Flag on or off" on={cfg.on} disabled={readOnly} onChange={(on) => set({ on })} />
+            <Text fw={700}>{cfg.on ? 'On: targeting below decides what each context gets' : 'Off: everyone gets the off variation'}</Text></Group>
+          <Text size="sm" c="dimmed">Version {original._version} · changed {original.lastModified ? ago(original.lastModified) : 'never'}</Text>
+        </Group>
+      </Panel>
 
-      <div className="card">
-        <div className="section-title"><h3>Prerequisites</h3>
-          {!readOnly && <button className="link small" onClick={() => set({ prerequisites: [...cfg.prerequisites, { key: '', variation: 0 }] })}>+ Add prerequisite</button>}</div>
-        {cfg.prerequisites.length === 0 && <p className="muted small">None. Add one to serve this flag only when another flag serves a given variation.</p>}
+      <Panel title="Prerequisites" action={!readOnly && <Button variant="light" size="xs" onClick={() => set({ prerequisites: [...cfg.prerequisites, { key: '', variation: 0 }] })}>+ Add prerequisite</Button>}>
+        {cfg.prerequisites.length === 0 && <Text size="sm" c="dimmed">None. Add one to serve this flag only when another flag serves a given variation.</Text>}
         {cfg.prerequisites.map((p, i) => {
           const pf = allFlags.find((f) => f.key === p.key);
           return (
-            <fieldset key={i} disabled={readOnly} className="row" style={{ border: 0, padding: 0, marginBottom: 6 }}>
-              <select value={p.key} onChange={(e) => set({ prerequisites: cfg.prerequisites.map((x, j) => (j === i ? { key: e.target.value, variation: 0 } : x)) })}>
-                <option value="" disabled>Pick a flag</option>
-                {allFlags.filter((f) => f.key !== flag.key && !f.archived).map((f) => <option key={f.key} value={f.key}>{f.name}</option>)}
-              </select>
-              <span className="muted">serves</span>
-              {pf && <VariationSelect value={p.variation} variations={pf.variations} onChange={(v) => set({ prerequisites: cfg.prerequisites.map((x, j) => (j === i ? { ...x, variation: v ?? 0 } : x)) })} />}
-              <button className="ghost" onClick={() => set({ prerequisites: cfg.prerequisites.filter((_, j) => j !== i) })} aria-label="Remove prerequisite">✕</button>
-            </fieldset>
+            <Group key={i}>
+              <Pick aria-label="Prerequisite flag" placeholder="Pick a flag" disabled={readOnly} value={p.key || null} data={allFlags.filter((f) => f.key !== flag.key && !f.archived).map((f) => ({ value: f.key, label: f.name }))}
+                onChange={(v) => set({ prerequisites: cfg.prerequisites.map((x, j) => (j === i ? { key: v, variation: 0 } : x)) })} />
+              <Text c="dimmed">serves</Text>
+              {pf && <VariationSelect value={p.variation} variations={pf.variations} disabled={readOnly} onChange={(v) => set({ prerequisites: cfg.prerequisites.map((x, j) => (j === i ? { ...x, variation: v ?? 0 } : x)) })} />}
+              {!readOnly && <ActionIcon variant="subtle" color="gray" onClick={() => set({ prerequisites: cfg.prerequisites.filter((_, j) => j !== i) })} aria-label="Remove prerequisite">✕</ActionIcon>}
+            </Group>
           );
         })}
-      </div>
+      </Panel>
 
-      <div className="card">
-        <div className="section-title"><h3>Individual targets</h3>
-          {!readOnly && <div className="row small"><input placeholder="context kind, e.g. organization" value={newKind} onChange={(e) => setNewKind(e.target.value)} />
-            <button disabled={!newKind.trim()} onClick={() => { setTargets(0, newKind.trim(), ['']); setNewKind(''); }}>Add kind</button></div>}</div>
+      <Panel title="Individual targets" action={!readOnly && <Group gap="xs" wrap="nowrap">
+        <TextInput size="xs" w={220} aria-label="New context kind" placeholder="context kind, e.g. organization" value={newKind} onChange={(e) => setNewKind(e.target.value)} />
+        <Button size="xs" variant="light" disabled={!newKind.trim()} onClick={() => { setTargets(0, newKind.trim(), ['']); setNewKind(''); }}>Add kind</Button></Group>}>
         {kinds.map((kind) => (
-          <div key={kind} className="stack" style={{ marginBottom: 10 }}>
-            <div className="small muted">Context kind <b>{kind}</b>: keys that always get a variation</div>
+          <Stack key={kind} gap="xs">
+            <Text size="sm" c="dimmed">Context kind <b>{kind}</b>: keys that always get a variation</Text>
             {vars.map((v, i) => (
-              <fieldset key={i} disabled={readOnly} className="row" style={{ border: 0, padding: 0 }}>
-                <VarBadge i={i} /><span className="mono small" style={{ width: 120, overflow: 'hidden', textOverflow: 'ellipsis' }}>{fmtValue(v.value)}</span>
-                <div className="grow"><ListInput rows={1} value={targetsFor(i, kind)} onChange={(vals) => setTargets(i, kind, vals)} placeholder="context keys, comma separated" /></div>
-              </fieldset>
+              <Lock key={i} disabled={readOnly}>
+                <Group wrap="nowrap">
+                  <VarBadge i={i} /><Text size="sm" className="mono" w={120} truncate>{fmtValue(v.value)}</Text>
+                  <div style={{ flex: 1 }}><ListInput value={targetsFor(i, kind)} onChange={(vals) => setTargets(i, kind, vals)} placeholder="context keys, comma separated" /></div>
+                </Group>
+              </Lock>
             ))}
-          </div>
+          </Stack>
         ))}
-      </div>
+      </Panel>
 
-      <div className="card">
-        <div className="section-title"><h3>Rules</h3>
-          {!readOnly && <button className="link small" onClick={() => set({ rules: [...cfg.rules, { id: newRuleId(), clauses: [{ contextKind: 'user', attribute: 'email', op: 'endsWith', values: [] }], variation: 0 }] })}>+ Add rule</button>}</div>
-        {cfg.rules.length === 0 && <p className="muted small">No rules. The first rule whose conditions all match decides the variation.</p>}
+      <Panel title="Rules" action={!readOnly && <Button variant="light" size="xs" onClick={() => set({ rules: [...cfg.rules, { id: newRuleId(), clauses: [{ contextKind: 'user', attribute: 'email', op: 'endsWith', values: [] }], variation: 0 }] })}>+ Add rule</Button>}>
+        {cfg.rules.length === 0 && <Text size="sm" c="dimmed">No rules. The first rule whose conditions all match decides the variation.</Text>}
         {cfg.rules.map((r, i) => (
           <RuleEditor key={r.id} rule={r} index={i} count={cfg.rules.length} variations={vars} segments={segments} readOnly={readOnly}
             onChange={(nr) => set({ rules: cfg.rules.map((x, j) => (j === i ? nr : x)) })}
             onRemove={() => set({ rules: cfg.rules.filter((_, j) => j !== i) })}
             onMove={(d) => { const rules = [...cfg.rules]; [rules[i], rules[i + d]] = [rules[i + d], rules[i]]; set({ rules }); }} />
         ))}
-      </div>
+      </Panel>
 
-      <div className="card">
-        <h3>Default rule</h3>
-        <p className="muted small">What everyone else gets while the flag is on.</p>
+      <Panel title="Default rule" sub="What everyone else gets while the flag is on.">
         <ServeEditor serve={cfg.fallthrough} variations={vars} readOnly={readOnly} onChange={(fallthrough) => set({ fallthrough })} />
-      </div>
+      </Panel>
 
-      <div className="card">
-        <h3>Off variation</h3>
-        <fieldset disabled={readOnly} style={{ border: 0, padding: 0, margin: 0 }}>
-          <VariationSelect value={cfg.offVariation} variations={vars} allowNone onChange={(offVariation) => set({ offVariation })} />
-        </fieldset>
-      </div>
+      <Panel title="Off variation">
+        <VariationSelect value={cfg.offVariation} variations={vars} allowNone disabled={readOnly} onChange={(offVariation) => set({ offVariation })} />
+      </Panel>
 
-      {dirty && !readOnly && (
-        <div className="savebar">
-          <span className="muted">Unsaved changes to {flag.name}</span>
-          <button onClick={() => setCfg(clone(strip(original)))}>Discard</button>
-          <button className="primary" onClick={() => setReview(true)}>Review and save</button>
-        </div>
-      )}
+      <Affix position={{ bottom: 20, right: 20 }} zIndex={150}>
+        <Transition mounted={dirty && !readOnly} transition="slide-up" duration={280}>
+          {(style) => (
+            <Paper withBorder shadow="xl" radius="lg" p="sm" className="savebar" style={style}>
+              <Group gap="sm">
+                <Text fw={600} size="sm" px="xs">Unsaved changes to {flag.name}</Text>
+                <Button variant="default" onClick={() => setCfg(clone(strip(original)))}>Discard</Button>
+                <Button onClick={() => setReview(true)}>Review and save</Button>
+              </Group>
+            </Paper>
+          )}
+        </Transition>
+      </Affix>
       {review && (
         <Modal title="Review changes" onClose={() => setReview(false)} wide>
-          <div className="diff">
-            <div><div className="small muted">Before</div><pre className="json">{JSON.stringify(strip(original), null, 2)}</pre></div>
-            <div><div className="small muted">After</div><pre className="json">{JSON.stringify(cfg, null, 2)}</pre></div>
-          </div>
-          <label className="field" style={{ marginTop: 12 }}><span>Comment (shown in the audit log)</span>
-            <input value={comment} onChange={(e) => setComment(e.target.value)} placeholder="Why this change?" autoFocus /></label>
-          <div className="modal-actions"><button onClick={() => setReview(false)}>Back</button><button className="primary" disabled={busy} onClick={save}>Save changes</button></div>
+          <SimpleGrid cols={{ base: 1, sm: 2 }}>
+            <div><Text size="sm" c="dimmed">Before</Text><Json value={strip(original)} /></div>
+            <div><Text size="sm" c="dimmed">After</Text><Json value={cfg} /></div>
+          </SimpleGrid>
+          <TextInput mt="md" label="Comment (shown in the audit log)" value={comment} onChange={(e) => setComment(e.target.value)} placeholder="Why this change?" data-autofocus />
+          <Actions><Button variant="default" onClick={() => setReview(false)}>Back</Button><Button loading={busy} onClick={save}>Save changes</Button></Actions>
         </Modal>
       )}
-    </div>
+    </Stack>
   );
 }
 
@@ -283,60 +279,57 @@ function Settings({ flag, project, readOnly, isAdmin, onSaved, envNames }: { fla
     try { await api(`/flags/${project}/${flag.key}/copy`, { body: copy }); toast(`Targeting copied to ${copy.target}`); onSaved(); }
     catch (x: any) { toast(x.message, true); }
   };
+  const setVariation = (i: number, patch: Partial<{ value: string; name: string }>) => setF({ ...f, variations: f.variations.map((x, j) => (j === i ? { ...x, ...patch } : x)) });
   return (
-    <div className="stack">
-      <fieldset disabled={readOnly} className="card stack" style={{ margin: 0 }}>
-        <div className="grid2">
-          <label className="field"><span>Name</span><input value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></label>
-          <label className="field"><span>Tags</span><input value={f.tags} onChange={(e) => setF({ ...f, tags: e.target.value })} /></label>
-        </div>
-        <label className="field"><span>Description</span><textarea value={f.description} onChange={(e) => setF({ ...f, description: e.target.value })} /></label>
-        <div className="row wrap">
-          <label className="row"><input type="checkbox" checked={f.temporary} onChange={(e) => setF({ ...f, temporary: e.target.checked })} /> Temporary</label>
-          <label className="row"><input type="checkbox" checked={f.usingEnvironmentId} onChange={(e) => setF({ ...f, usingEnvironmentId: e.target.checked })} /> Available to browser SDKs (client-side ID)</label>
-          <label className="row"><input type="checkbox" checked={f.usingMobileKey} onChange={(e) => setF({ ...f, usingMobileKey: e.target.checked })} /> Available to mobile SDKs (mobile key)</label>
-        </div>
-        <div>
-          <h3>Variations</h3>
-          {f.variations.map((v, i) => (
-            <div className="vari" key={i}>
-              <VarBadge i={i} />
-              <input className="mono" value={v.value} disabled={flag.kind === 'boolean'} aria-label={`Variation ${i + 1} value`}
-                onChange={(e) => setF({ ...f, variations: f.variations.map((x, j) => (j === i ? { ...x, value: e.target.value } : x)) })} />
-              <input placeholder="Name (optional)" value={v.name} aria-label={`Variation ${i + 1} name`}
-                onChange={(e) => setF({ ...f, variations: f.variations.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)) })} />
-              {flag.kind !== 'boolean' && f.variations.length > 1
-                ? <button className="ghost" aria-label="Remove variation" onClick={() => setF({ ...f, variations: f.variations.filter((_, j) => j !== i) })}>✕</button> : <span />}
-            </div>
-          ))}
-          {flag.kind !== 'boolean' && <button onClick={() => setF({ ...f, variations: [...f.variations, { value: '', name: '' }] })}>Add variation</button>}
-        </div>
-        <div><button className="primary" onClick={save}>Save settings</button></div>
-      </fieldset>
+    <Stack className="rise">
+      <Panel title="Details">
+        <Lock disabled={readOnly}>
+          <Stack>
+            <SimpleGrid cols={{ base: 1, sm: 2 }}>
+              <TextInput label="Name" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} />
+              <TextInput label="Tags" value={f.tags} onChange={(e) => setF({ ...f, tags: e.target.value })} />
+            </SimpleGrid>
+            <Textarea label="Description" autosize minRows={2} value={f.description} onChange={(e) => setF({ ...f, description: e.target.value })} />
+            <Group>
+              <Checkbox label="Temporary" checked={f.temporary} onChange={(e) => setF({ ...f, temporary: e.currentTarget.checked })} />
+              <Checkbox label="Available to browser SDKs (client-side ID)" checked={f.usingEnvironmentId} onChange={(e) => setF({ ...f, usingEnvironmentId: e.currentTarget.checked })} />
+              <Checkbox label="Available to mobile SDKs (mobile key)" checked={f.usingMobileKey} onChange={(e) => setF({ ...f, usingMobileKey: e.currentTarget.checked })} />
+            </Group>
+            <Title order={3}>Variations</Title>
+            {f.variations.map((v, i) => (
+              <Group key={i} wrap="nowrap">
+                <VarBadge i={i} />
+                <TextInput style={{ flex: 1 }} className="mono" value={v.value} disabled={flag.kind === 'boolean'} aria-label={`Variation ${i + 1} value`} onChange={(e) => setVariation(i, { value: e.target.value })} />
+                <TextInput style={{ flex: 1 }} placeholder="Name (optional)" value={v.name} aria-label={`Variation ${i + 1} name`} onChange={(e) => setVariation(i, { name: e.target.value })} />
+                {flag.kind !== 'boolean' && f.variations.length > 1 && <ActionIcon variant="subtle" color="gray" aria-label="Remove variation" onClick={() => setF({ ...f, variations: f.variations.filter((_, j) => j !== i) })}>✕</ActionIcon>}
+              </Group>
+            ))}
+            {flag.kind !== 'boolean' && <div><Button variant="default" size="xs" onClick={() => setF({ ...f, variations: [...f.variations, { value: '', name: '' }] })}>Add variation</Button></div>}
+            <div><Button onClick={save}>Save settings</Button></div>
+          </Stack>
+        </Lock>
+      </Panel>
 
       {envNames.length > 1 && !readOnly && (
-        <div className="card stack">
-          <h3>Copy targeting between environments</h3>
-          <div className="row wrap">
-            <select value={copy.source} onChange={(e) => setCopy({ ...copy, source: e.target.value })}>{envNames.map((n) => <option key={n}>{n}</option>)}</select>
-            <span>to</span>
-            <select value={copy.target} onChange={(e) => setCopy({ ...copy, target: e.target.value })}>{envNames.map((n) => <option key={n}>{n}</option>)}</select>
-            <button disabled={copy.source === copy.target} onClick={doCopy}>Copy rules and targets</button>
-          </div>
-          <p className="muted small">The target keeps its own on or off state.</p>
-        </div>
+        <Panel title="Copy targeting between environments" sub="The target keeps its own on or off state.">
+          <Group>
+            <Pick aria-label="Copy from" value={copy.source} data={envNames} onChange={(source) => setCopy({ ...copy, source })} />
+            <Text>to</Text>
+            <Pick aria-label="Copy to" value={copy.target} data={envNames} onChange={(target) => setCopy({ ...copy, target })} />
+            <Button variant="default" disabled={copy.source === copy.target} onClick={doCopy}>Copy rules and targets</Button>
+          </Group>
+        </Panel>
       )}
 
       {!readOnly && (
-        <div className="card stack">
-          <h3>Archive</h3>
+        <Panel title="Archive">
           {flag.archived
-            ? <div className="row"><button onClick={() => archive(false)}>Restore flag</button>{isAdmin && <button className="danger" onClick={remove}>Delete for good</button>}</div>
-            : <div className="row"><button className="danger" onClick={() => archive(true)}>Archive flag</button>
-                <span className="muted small">SDKs stop receiving it and fall back to the default value in code.</span></div>}
-        </div>
+            ? <Group><Button variant="default" onClick={() => archive(false)}>Restore flag</Button>{isAdmin && <Button color="red" variant="light" onClick={remove}>Delete for good</Button>}</Group>
+            : <Group><Button color="red" variant="light" onClick={() => archive(true)}>Archive flag</Button>
+                <Text size="sm" c="dimmed">SDKs stop receiving it and fall back to the default value in code.</Text></Group>}
+        </Panel>
       )}
-    </div>
+    </Stack>
   );
 }
 
@@ -349,44 +342,43 @@ export function FlagPage({ project, envKey, setEnvKey, user, params }: PageProps
   const readOnly = !canWrite(user);
   const segments = useMemo(() => segs.data?.items.map((s) => s.key) ?? [], [segs.data]);
 
-  if (flag.error) return <div className="card empty">{flag.error} <a href={`#/projects/${project.key}/flags`}>Back to flags</a></div>;
-  if (!flag.data) return <div className="muted">Loading…</div>;
+  if (flag.error) return <Panel><Empty>{flag.error} <Anchor href={`#/projects/${project.key}/flags`}>Back to flags</Anchor></Empty></Panel>;
+  if (!flag.data) return <Panel flush><Empty loading>Loading</Empty></Panel>;
   const f = flag.data;
+  const tabs: [string, string][] = [['targeting', 'Targeting'], ['insights', 'Insights'], ['release', 'Release'], ['triggers', 'Triggers'], ['code', 'Code references'], ['settings', 'Settings'], ['history', 'History']];
   return (
-    <div>
-      <a href={`#/projects/${project.key}/flags`} className="small">← All flags</a>
-      <div className="spread" style={{ marginTop: 8 }}>
-        <div>
-          <h1>{f.name} {f.archived && <span className="tag">archived</span>}</h1>
-          <div className="mono muted">{f.key}</div>
-          {f.description && <p>{f.description}</p>}
+    <Stack>
+      <div>
+        <Anchor size="sm" href={`#/projects/${project.key}/flags`}>← All flags</Anchor>
+        <Group gap="sm" mt={6}><Title order={1}>{f.name}</Title>{f.archived && <Badge color="gray">archived</Badge>}</Group>
+        <Text className="mono" c="dimmed" size="sm">{f.key}</Text>
+        {f.description && <Text mt="xs">{f.description}</Text>}
+      </div>
+      <Tabs value={tab} onChange={(v) => v && setTab(v as typeof tab)} keepMounted={false}>
+        <Tabs.List mb="md">{tabs.map(([k, l]) => <Tabs.Tab key={k} value={k}>{l}</Tabs.Tab>)}</Tabs.List>
+        <div className="page" key={tab}>
+          {tab === 'targeting' && (
+            <Stack>
+              <Group gap="xs">
+                {project.environments.map((e) => (
+                  <Button key={e.key} variant={e.key === envKey ? 'light' : 'default'} leftSection={<Dot color={e.color} />} onClick={() => setEnvKey(e.key)}
+                    rightSection={<Pill on={f.environments[e.key]?.on}>{f.environments[e.key]?.on ? 'On' : 'Off'}</Pill>}>{e.name}</Button>
+                ))}
+              </Group>
+              {f.environments[envKey] && <Targeting key={envKey} flag={f} envKey={envKey} project={project.key} readOnly={readOnly || f.archived}
+                allFlags={all.data?.items ?? []} segments={segments} onSaved={flag.reload} />}
+              {f.environments[envKey] && !f.archived && <Schedule project={project.key} envKey={envKey} flagKey={f.key} readOnly={readOnly} />}
+            </Stack>
+          )}
+          {tab === 'insights' && <FlagInsights project={project.key} envKey={envKey} flagKey={f.key} variations={f.variations} />}
+          {tab === 'settings' && <Settings flag={f} project={project.key} readOnly={readOnly} isAdmin={user.role === 'admin'} onSaved={flag.reload}
+            envNames={project.environments.map((e) => e.key)} />}
+          {tab === 'release' && <FlagRelease project={project} flag={f} envKey={envKey} canEdit={!readOnly} />}
+          {tab === 'triggers' && <FlagTriggers project={project.key} flagKey={f.key} envKey={envKey} envName={project.environments.find((e) => e.key === envKey)?.name ?? envKey} canEdit={!readOnly} />}
+          {tab === 'code' && <CodeRefs project={project.key} flagKey={f.key} />}
+          {tab === 'history' && <AuditList project={project.key} filter={{ kind: 'flag', key: f.key }} />}
         </div>
-      </div>
-      <div className="tabs" role="tablist">
-        {(['targeting', 'insights', 'release', 'triggers', 'code', 'settings', 'history'] as const).map((t) => <button key={t} role="tab" aria-selected={tab === t} className={tab === t ? 'active' : ''} onClick={() => setTab(t)}>{t === 'code' ? 'Code references' : t[0].toUpperCase() + t.slice(1)}</button>)}
-      </div>
-      {tab === 'targeting' && (
-        <>
-          <div className="env-tabs" style={{ marginBottom: 12 }}>
-            {project.environments.map((e) => (
-              <button key={e.key} className={e.key === envKey ? 'active' : ''} onClick={() => setEnvKey(e.key)}>
-                <span className="dot" style={{ background: e.color }} />{e.name}
-                <span className={`pill ${f.environments[e.key]?.on ? 'on' : 'off'}`}>{f.environments[e.key]?.on ? 'On' : 'Off'}</span>
-              </button>
-            ))}
-          </div>
-          {f.environments[envKey] && <Targeting key={envKey} flag={f} envKey={envKey} project={project.key} readOnly={readOnly || f.archived}
-            allFlags={all.data?.items ?? []} segments={segments} onSaved={flag.reload} />}
-          {f.environments[envKey] && !f.archived && <div style={{ marginTop: 12 }}><Schedule project={project.key} envKey={envKey} flagKey={f.key} readOnly={readOnly} /></div>}
-        </>
-      )}
-      {tab === 'insights' && <FlagInsights project={project.key} envKey={envKey} flagKey={f.key} variations={f.variations} />}
-      {tab === 'settings' && <Settings flag={f} project={project.key} readOnly={readOnly} isAdmin={user.role === 'admin'} onSaved={flag.reload}
-        envNames={project.environments.map((e) => e.key)} />}
-      {tab === 'release' && <FlagRelease project={project} flag={f} envKey={envKey} canEdit={!readOnly} />}
-      {tab === 'triggers' && <FlagTriggers project={project.key} flagKey={f.key} envKey={envKey} envName={project.environments.find((e) => e.key === envKey)?.name ?? envKey} canEdit={!readOnly} />}
-      {tab === 'code' && <CodeRefs project={project.key} flagKey={f.key} />}
-      {tab === 'history' && <AuditList project={project.key} filter={{ kind: 'flag', key: f.key }} />}
-    </div>
+      </Tabs>
+    </Stack>
   );
 }

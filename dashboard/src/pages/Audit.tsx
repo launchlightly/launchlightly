@@ -1,7 +1,8 @@
+import { Button, Group, SimpleGrid, Stack, Table, Text } from '@mantine/core';
+import { DataTable, Empty, Json, PageHeader, Panel, useAsync } from '../ui';
 import { Fragment, useState } from 'react';
 import { api, fmtDate } from '../api';
 import { PageProps } from '../nav';
-import { useAsync } from '../ui';
 
 interface Entry {
   _id: number; date: number; actor: { name: string }; kind: string; key: string; action: string; comment: string;
@@ -15,37 +16,37 @@ export function AuditList({ project, filter }: { project: string; filter?: { kin
   const log = useAsync(() => api<{ items: Entry[] }>(`/auditlog?${qs}`), [qs.toString()]);
   const items = log.data?.items ?? [];
   return (
-    <div className="card" style={{ padding: 0 }}>
-      {items.length === 0 && !log.loading && <div className="empty">No changes recorded yet.</div>}
-      {items.length > 0 && <table><tbody>
+    <Panel flush>
+      {items.length === 0 && <Empty loading={log.loading}>No changes recorded yet.</Empty>}
+      {items.length > 0 && <DataTable>
         {items.map((e) => (
           <Fragment key={e._id}>
-            <tr className="clickable" onClick={() => setOpen(open === e._id ? null : e._id)}>
-              <td className="small muted" style={{ width: 170 }}>{fmtDate(e.date)}</td>
-              <td><b>{e.actor.name}</b> {e.action.replace(/-/g, ' ')} {e.kind} <span className="mono">{e.key}</span>
-                {e.environment && <span className="muted"> in {e.environment.name}</span>}
-                {e.comment && <div className="small muted">“{e.comment}”</div>}</td>
-            </tr>
-            {open === e._id && <tr><td colSpan={2}><div className="diff">
-              <div><div className="small muted">Before</div><pre className="json">{JSON.stringify(e.before, null, 2) ?? '—'}</pre></div>
-              <div><div className="small muted">After</div><pre className="json">{JSON.stringify(e.after, null, 2) ?? '—'}</pre></div>
-            </div></td></tr>}
+            <Table.Tr className="clickable" onClick={() => setOpen(open === e._id ? null : e._id)}>
+              <Table.Td w={190}><Text size="sm" c="dimmed">{fmtDate(e.date)}</Text></Table.Td>
+              <Table.Td><b>{e.actor.name}</b> {e.action.replace(/-/g, ' ')} {e.kind} <span className="mono">{e.key}</span>
+                {e.environment && <Text span c="dimmed"> in {e.environment.name}</Text>}
+                {e.comment && <Text size="sm" c="dimmed">“{e.comment}”</Text>}</Table.Td>
+            </Table.Tr>
+            {open === e._id && <Table.Tr><Table.Td colSpan={2}><SimpleGrid cols={{ base: 1, sm: 2 }} className="page">
+              <div><Text size="sm" c="dimmed">Before</Text><Json value={e.before} /></div>
+              <div><Text size="sm" c="dimmed">After</Text><Json value={e.after} /></div>
+            </SimpleGrid></Table.Td></Table.Tr>}
           </Fragment>
         ))}
-      </tbody></table>}
-      <div className="row" style={{ padding: 10 }}>
-        {before && <button onClick={() => setBefore(null)}>Newest</button>}
-        {items.length === 50 && <button onClick={() => setBefore(items[items.length - 1]._id)}>Older</button>}
-      </div>
-    </div>
+      </DataTable>}
+      {(before || items.length === 50) && <Group p="md">
+        {before && <Button variant="default" onClick={() => setBefore(null)}>Newest</Button>}
+        {items.length === 50 && <Button variant="default" onClick={() => setBefore(items[items.length - 1]._id)}>Older</Button>}
+      </Group>}
+    </Panel>
   );
 }
 
 export function AuditPage({ project }: PageProps) {
   return (
-    <div className="stack">
-      <div><h1>Audit log</h1><div className="muted">Every change in {project.name}, newest first. Click an entry to see what changed.</div></div>
+    <Stack gap="lg">
+      <PageHeader title="Audit log" sub={`Every change in ${project.name}, newest first. Click an entry to see what changed.`} />
       <AuditList project={project.key} />
-    </div>
+    </Stack>
   );
 }

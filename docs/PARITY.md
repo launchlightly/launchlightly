@@ -1,6 +1,6 @@
 # Parity plan
 
-Goal: a team using LaunchDarkly can move to a self-hosted Flagwire on Cloudflare Workers by
+Goal: a team using LaunchDarkly can move to a self-hosted LaunchLightly on Cloudflare Workers by
 changing URLs, and keep the workflows they rely on. Phases 0 to 4 (on `main`) cover the SDK
 protocols, targeting, the dashboard, insights, a REST API subset, schedules and the importer.
 This plan orders what is left, most important to a team switching first. Each phase is one
@@ -19,7 +19,7 @@ SDKs or real tools where that can be done in CI.
 ## Still different from LaunchDarkly
 
 - Release pipelines, guarded rollouts and holdouts follow LaunchDarkly's REST paths and field names where they are published, but these APIs are marked beta or deprecated there and the Terraform provider does not manage them, so tools written for them may need small changes.
-- Guarded rollouts decide on regressions with the experiment statistics Flagwire already has (Bayesian, 95% probability of being worse by more than the threshold); LaunchDarkly's exact method is not public.
+- Guarded rollouts decide on regressions with the experiment statistics LaunchLightly already has (Bayesian, 95% probability of being worse by more than the threshold); LaunchDarkly's exact method is not public.
 - Real Cloudflare: every phase has been tested under `wrangler dev` only.
 
 ## Not planned

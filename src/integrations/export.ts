@@ -14,7 +14,7 @@ const NEEDS_CLOUD_ACCOUNT = ['kinesis', 'google-pubsub', 'snowflake', 'snowflake
 
 export function validateDestination(kind: unknown, cfg: any): string | null {
   if (typeof kind === 'string' && NEEDS_CLOUD_ACCOUNT.includes(kind)) {
-    return `Flagwire can't export to ${kind}: it needs LaunchDarkly's own cloud account. Use segment, mparticle, azure-event-hubs or http`;
+    return `LaunchLightly can't export to ${kind}: it needs LaunchDarkly's own cloud account. Use segment, mparticle, azure-event-hubs or http`;
   }
   const spec = DESTINATION_KINDS[String(kind)];
   if (!spec) return `kind must be one of ${Object.keys(DESTINATION_KINDS).join(', ')}`;
@@ -136,14 +136,14 @@ async function azureSas(cfg: any): Promise<string> {
 async function send(d: Dest, events: any[]): Promise<number> {
   const cfg = d.config;
   const post = async (url: string, headers: Record<string, string>, body: unknown) => {
-    const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'User-Agent': 'Flagwire-DataExport/1', ...headers }, body: JSON.stringify(body), signal: AbortSignal.timeout(10_000) });
+    const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'User-Agent': 'LaunchLightly-DataExport/1', ...headers }, body: JSON.stringify(body), signal: AbortSignal.timeout(10_000) });
     if (!res.ok) throw new Error(`HTTP ${res.status}: ${(await res.text().catch(() => '')).slice(0, 200)}`);
     await res.body?.cancel();
   };
   switch (d.kind) {
     case 'http': {
       const body = JSON.stringify({ project: d.projectKey, environment: d.envKey, sentAt: Date.now(), events });
-      const headers: Record<string, string> = { 'Content-Type': 'application/json', 'User-Agent': 'Flagwire-DataExport/1' };
+      const headers: Record<string, string> = { 'Content-Type': 'application/json', 'User-Agent': 'LaunchLightly-DataExport/1' };
       if (cfg.secret) headers['X-Flagwire-Signature'] = await hmac(cfg.secret, body);
       const res = await fetch(cfg.url, { method: 'POST', headers, body, signal: AbortSignal.timeout(10_000) });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);

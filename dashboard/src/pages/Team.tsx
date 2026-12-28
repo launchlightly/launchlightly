@@ -1,7 +1,8 @@
+import { Accordion, Avatar, Button, Code, Group, Stack, Table, Text, TextInput } from '@mantine/core';
+import { Actions, CopyBox, DataTable, Modal, PageHeader, Panel, Pick, useAsync, useToast } from '../ui';
 import { useState } from 'react';
 import { ago, api, fmtDate } from '../api';
 import { PageProps } from '../nav';
-import { CopyBox, Modal, useAsync, useToast } from '../ui';
 
 export function TeamPage({ user }: PageProps) {
   const toast = useToast();
@@ -14,77 +15,77 @@ export function TeamPage({ user }: PageProps) {
   const isAdmin = user.role === 'admin';
   const run = async (fn: () => Promise<unknown>, ok: string) => { try { await fn(); toast(ok); members.reload(); tokens.reload(); } catch (x: any) { toast(x.message, true); } };
 
+  const roles = ['reader', 'writer', 'admin'];
   return (
-    <div className="stack">
-      <div><h1>Team and API</h1><div className="muted">People who can sign in, and tokens for the REST API.</div></div>
-      <div className="card stack">
-        <div className="spread"><h2 style={{ margin: 0 }}>Members</h2>{isAdmin && <button className="primary" onClick={() => setInvite(true)}>Add member</button>}</div>
-        <table><thead><tr><th>Person</th><th>Role</th><th>Added</th><th /></tr></thead>
-          <tbody>{(members.data?.items ?? []).map((m) => (
-            <tr key={m._id}>
-              <td><b>{m.name}</b><div className="muted small">{m.email}</div></td>
-              <td>{isAdmin && m._id !== user.id
-                ? <select value={m.role} aria-label={`Role for ${m.email}`} onChange={(e) => run(() => api(`/members/${m._id}`, { method: 'PATCH', body: { role: e.target.value } }), 'Role changed')}>
-                    <option value="admin">admin</option><option value="writer">writer</option><option value="reader">reader</option></select>
-                : m.role}</td>
-              <td className="small muted">{fmtDate(m.creationDate)}</td>
-              <td>{isAdmin && m._id !== user.id && <button className="ghost" onClick={() => confirm(`Remove ${m.email}?`) && run(() => api(`/members/${m._id}`, { method: 'DELETE' }), 'Member removed')}>Remove</button>}</td>
-            </tr>
-          ))}</tbody></table>
-        <p className="muted small">Admins manage everything. Writers change flags and segments. Readers only look.</p>
-      </div>
+    <Stack gap="lg">
+      <PageHeader title="Team and API" sub="People who can sign in, and tokens for the REST API." />
+      <Panel flush title="Members" sub="Admins manage everything. Writers change flags and segments. Readers only look." action={isAdmin && <Button onClick={() => setInvite(true)}>Add member</Button>}>
+        <DataTable head={['Person', 'Role', 'Added', '']}>
+          {(members.data?.items ?? []).map((m) => (
+            <Table.Tr key={m._id}>
+              <Table.Td><Group gap="sm" wrap="nowrap"><Avatar name={m.name || m.email} color="initials" radius="xl" /><div><Text fw={600} size="sm">{m.name}</Text><Text size="xs" c="dimmed">{m.email}</Text></div></Group></Table.Td>
+              <Table.Td>{isAdmin && m._id !== user.id
+                ? <Pick w={120} aria-label={`Role for ${m.email}`} value={m.role} data={roles} onChange={(role) => run(() => api(`/members/${m._id}`, { method: 'PATCH', body: { role } }), 'Role changed')} />
+                : m.role}</Table.Td>
+              <Table.Td><Text size="sm" c="dimmed">{fmtDate(m.creationDate)}</Text></Table.Td>
+              <Table.Td>{isAdmin && m._id !== user.id && <Button variant="subtle" color="red" size="compact-sm" onClick={() => confirm(`Remove ${m.email}?`) && run(() => api(`/members/${m._id}`, { method: 'DELETE' }), 'Member removed')}>Remove</Button>}</Table.Td>
+            </Table.Tr>
+          ))}
+        </DataTable>
+      </Panel>
 
-      <div className="card stack">
-        <h2>API access tokens</h2>
-        <form className="row wrap" onSubmit={async (e) => {
+      <Panel title="API access tokens">
+        <form onSubmit={async (e) => {
           e.preventDefault();
           try { const t = await api('/tokens', { body: tokenForm }); setSecret({ title: `Token “${t.name}”`, value: t.token, note: 'Send it as the Authorization header. It is shown only once.' }); setTokenForm({ name: '', role: user.role }); tokens.reload(); }
           catch (x: any) { toast(x.message, true); }
         }}>
-          <input placeholder="Token name, e.g. CI pipeline" value={tokenForm.name} onChange={(e) => setTokenForm({ ...tokenForm, name: e.target.value })} required />
-          <select value={tokenForm.role} onChange={(e) => setTokenForm({ ...tokenForm, role: e.target.value as any })} aria-label="Token role">
-            {['reader', 'writer', 'admin'].filter((r) => ['reader', 'writer', 'admin'].indexOf(r) <= ['reader', 'writer', 'admin'].indexOf(user.role)).map((r) => <option key={r}>{r}</option>)}
-          </select>
-          <button className="primary">Create token</button>
+          <Group>
+            <TextInput w={260} aria-label="Token name" placeholder="Token name, e.g. CI pipeline" value={tokenForm.name} onChange={(e) => setTokenForm({ ...tokenForm, name: e.target.value })} required />
+            <Pick w={120} aria-label="Token role" value={tokenForm.role} data={roles.filter((r) => roles.indexOf(r) <= roles.indexOf(user.role))} onChange={(role) => setTokenForm({ ...tokenForm, role: role as any })} />
+            <Button type="submit">Create token</Button>
+          </Group>
         </form>
-        {(tokens.data?.items.length ?? 0) > 0 && <table><thead><tr><th>Name</th><th>Role</th><th>Owner</th><th>Last used</th><th /></tr></thead>
-          <tbody>{tokens.data!.items.map((t) => (
-            <tr key={t._id}><td><b>{t.name}</b> <span className="mono muted small">…{t.hint}</span></td><td>{t.role}</td><td className="small">{t.owner}</td>
-              <td className="small muted">{t.lastUsed ? ago(t.lastUsed) : 'never'}</td>
-              <td><button className="ghost" onClick={() => confirm(`Delete token ${t.name}?`) && run(() => api(`/tokens/${t._id}`, { method: 'DELETE' }), 'Token deleted')}>Delete</button></td></tr>
-          ))}</tbody></table>}
-        <details><summary className="small">Using the REST API</summary>
-          <pre className="json">{`curl -H "Authorization: api-…" ${location.origin}/api/v2/flags/PROJECT
+        {(tokens.data?.items.length ?? 0) > 0 && <DataTable head={['Name', 'Role', 'Owner', 'Last used', '']}>
+          {tokens.data!.items.map((t) => (
+            <Table.Tr key={t._id}><Table.Td><b>{t.name}</b> <Text span size="xs" c="dimmed" className="mono">…{t.hint}</Text></Table.Td><Table.Td>{t.role}</Table.Td><Table.Td>{t.owner}</Table.Td>
+              <Table.Td><Text size="sm" c="dimmed">{t.lastUsed ? ago(t.lastUsed) : 'never'}</Text></Table.Td>
+              <Table.Td><Button variant="subtle" color="red" size="compact-sm" onClick={() => confirm(`Delete token ${t.name}?`) && run(() => api(`/tokens/${t._id}`, { method: 'DELETE' }), 'Token deleted')}>Delete</Button></Table.Td></Table.Tr>
+          ))}</DataTable>}
+        <Accordion variant="contained"><Accordion.Item value="rest"><Accordion.Control>Using the REST API</Accordion.Control><Accordion.Panel>
+          <Code block>{`curl -H "Authorization: api-…" ${location.origin}/api/v2/flags/PROJECT
 
 # Turn a flag on with a semantic patch
 curl -X PATCH -H "Authorization: api-…" \\
   -H "Content-Type: application/json; domain-model=launchdarkly.semanticpatch" \\
   -d '{"environmentKey":"production","instructions":[{"kind":"turnFlagOn"}]}' \\
-  ${location.origin}/api/v2/flags/PROJECT/FLAG`}</pre>
-        </details>
-      </div>
+  ${location.origin}/api/v2/flags/PROJECT/FLAG`}</Code>
+        </Accordion.Panel></Accordion.Item></Accordion>
+      </Panel>
 
       {invite && (
         <Modal title="Add member" onClose={() => setInvite(false)}>
-          <form className="stack" onSubmit={async (e) => {
+          <form onSubmit={async (e) => {
             e.preventDefault();
             try { const r = await api('/members', { body: form }); setInvite(false); setForm({ email: '', name: '', role: 'writer' }); members.reload();
               setSecret({ title: `Temporary password for ${r.email}`, value: r.temporaryPassword, note: 'Send it to them privately. They can change it under their account after signing in. No email is sent.' }); }
             catch (x: any) { toast(x.message, true); }
           }}>
-            <label className="field"><span>Email</span><input type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} required autoFocus /></label>
-            <label className="field"><span>Name</span><input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></label>
-            <label className="field"><span>Role</span><select value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value })}><option>admin</option><option>writer</option><option>reader</option></select></label>
-            <div className="modal-actions"><button type="button" onClick={() => setInvite(false)}>Cancel</button><button className="primary">Add member</button></div>
+            <Stack>
+              <TextInput label="Email" type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} required data-autofocus />
+              <TextInput label="Name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
+              <Pick label="Role" value={form.role} data={['admin', 'writer', 'reader']} onChange={(role) => setForm({ ...form, role })} />
+            </Stack>
+            <Actions><Button variant="default" onClick={() => setInvite(false)}>Cancel</Button><Button type="submit">Add member</Button></Actions>
           </form>
         </Modal>
       )}
       {secret && (
         <Modal title={secret.title} onClose={() => setSecret(null)}>
-          <p>{secret.note}</p><CopyBox value={secret.value} secret />
-          <div className="modal-actions"><button className="primary" onClick={() => setSecret(null)}>Done</button></div>
+          <Text mb="sm">{secret.note}</Text><CopyBox value={secret.value} secret />
+          <Actions><Button onClick={() => setSecret(null)}>Done</Button></Actions>
         </Modal>
       )}
-    </div>
+    </Stack>
   );
 }
