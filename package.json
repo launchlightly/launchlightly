@@ -1,14 +1,13 @@
 {
   "name": "launchlightly",
-  "version": "0.0.1",
+  "version": "0.1.0",
   "private": true,
-  "description": "Self-hosted feature flag server on Cloudflare Workers that works with LaunchDarkly's open-source SDKs (phase 0 spike)",
-  "license": "UNLICENSED",
+  "description": "Self-hosted feature flags on Cloudflare Workers that work with LaunchDarkly's open-source SDKs",
+  "license": "MIT",
   "type": "module",
   "scripts": {
     "dev": "npm run build && wrangler d1 migrations apply DB --local && wrangler dev --port 8787",
     "build": "vite build dashboard",
-    "preview:migrate": "wrangler d1 migrations apply PREVIEW_DB --remote --config wrangler.preview-migrations.jsonc",
     "deploy": "wrangler d1 migrations apply DB --remote && wrangler deploy",
     "typecheck": "tsc --noEmit -p . && tsc --noEmit -p dashboard",
     "test:setup": "node tests/contract/setup.mjs",
@@ -70,5 +69,10 @@
         "description": "Durable Object that pushes live flag changes to connected SDKs, one per environment."
       }
     }
-  }
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/launchlightly/launchlightly.git"
+  },
+  "homepage": "https://launchlightly.github.io"
 }

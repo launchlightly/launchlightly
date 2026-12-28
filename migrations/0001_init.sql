@@ -1,4 +1,4 @@
--- Flagwire schema v1.
+-- LaunchLightly schema v1.
 
 CREATE TABLE users (
   id TEXT PRIMARY KEY,

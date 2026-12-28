@@ -1,6 +1,6 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "flagwire",
+  "name": "launchlightly",
   "main": "src/worker.ts",
   "compatibility_date": "2026-12-01",
   "compatibility_flags": ["nodejs_compat", "enable_request_signal"],
@@ -16,7 +16,7 @@
     ]
   },
   "d1_databases": [
-    { "binding": "DB", "database_name": "flagwire", "migrations_dir": "migrations" }
+    { "binding": "DB", "database_name": "launchlightly", "migrations_dir": "migrations" }
   ],
   "kv_namespaces": [{ "binding": "FLAGS_KV" }],
   "durable_objects": {
@@ -29,16 +29,5 @@
     // well under what SDKs and Workers KV (25 MiB per value) handle comfortably.
     "BIG_SEGMENT_LIMIT": "100000"
   },
-  "observability": { "enabled": true },
-  // Branch previews (`wrangler preview`) inherit no bindings, so they get their own database and
-  // KV namespace here and never touch production data.
-  "previews": {
-    "d1_databases": [{ "binding": "DB", "database_name": "flagwire-preview", "database_id": "17c0f9d1-d4c3-473d-9456-21bbad90f148" }],
-    "kv_namespaces": [{ "binding": "FLAGS_KV", "id": "be241069928c443385f2fa4e73456682" }],
-    "durable_objects": {
-      "bindings": [{ "name": "ENV_HUB", "class_name": "EnvHub" }, { "name": "NOTIFIER", "class_name": "Notifier" }]
-    },
-    "vars": { "EVENTS_MODE": "summary", "BIG_SEGMENT_LIMIT": "100000" },
-    "observability": { "enabled": true }
-  }
+  "observability": { "enabled": true }
 }

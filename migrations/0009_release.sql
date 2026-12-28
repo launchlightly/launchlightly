@@ -24,7 +24,7 @@ CREATE TABLE migration_stats (
   PRIMARY KEY (env_id, flag_key, hour, stage, operation)
 );
 
--- Experiments that Flagwire runs for a guarded rollout are hidden from the experiments list.
+-- Experiments that LaunchLightly runs for a guarded rollout are hidden from the experiments list.
 ALTER TABLE experiments ADD COLUMN managed_by TEXT;
 ALTER TABLE experiments ADD COLUMN holdout_key TEXT;
 
