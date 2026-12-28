@@ -9,6 +9,10 @@ const PATHS: Record<string, string> = {
   integrations: 'M9 3v5M15 3v5M7 8h10v4a5 5 0 0 1-10 0zM12 17v4',
   team: 'M8 11a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM11 12l9-9M16 7l3 3',
   access: 'M12 3l8 3v6c0 5-4 8-8 9-4-1-8-4-8-9V6z',
+  search: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-4-4',
+  account: 'M12 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM4 20a8 8 0 0 1 16 0',
+  signout: 'M9 4H5v16h4M15 8l4 4-4 4M19 12H9',
+  menu: 'M4 6h16M4 12h16M4 18h16',
   sun: 'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5L19 19M5 19l1.5-1.5M17.5 6.5L19 5',
   moon: 'M21 13A9 9 0 1 1 11 3a7 7 0 0 0 10 10z',
   audit: 'M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01',
@@ -21,11 +25,10 @@ export function Icon({ name }: { name: string }) {
 export function Brand() {
   return (
     <div className="brand">
-      <svg width="30" height="30" viewBox="0 0 32 32" aria-hidden="true">
-        <defs><linearGradient id="ll-mark" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#8b5cf6" /><stop offset="1" stopColor="#5b2fe0" /></linearGradient></defs>
-        <rect width="32" height="32" rx="9" fill="url(#ll-mark)" />
-        <path d="M26 6L5 14.5l9 3.5z" fill="#fff" />
-        <path d="M26 6L14 18l4.5 8z" fill="#fff" opacity=".7" />
+      <svg width="26" height="26" viewBox="0 0 32 32" aria-hidden="true">
+        <rect width="32" height="32" rx="9" fill="#ff661f" />
+        <path d="M26 6L5 14.5l9 3.5z" fill="#191814" />
+        <path d="M26 6L14 18l4.5 8z" fill="#191814" opacity=".65" />
       </svg>
       LaunchLightly
     </div>

@@ -1,4 +1,4 @@
-import { Button, Group, SimpleGrid, Stack, Table, Text } from '@mantine/core';
+import { Button, Group, SimpleGrid, Stack, Table, Text } from '../kit';
 import { DataTable, Empty, Json, PageHeader, Panel, useAsync } from '../ui';
 import { Fragment, useState } from 'react';
 import { api, fmtDate } from '../api';

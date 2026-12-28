@@ -1,14 +1,11 @@
-import { CSSProperties, StrictMode, useEffect, useState } from 'react';
+import { StrictMode, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import '@mantine/core/styles.css';
-import '@mantine/notifications/styles.css';
+import '@fontsource-variable/geist';
+import '@fontsource-variable/geist-mono';
 import './styles.css';
-import { ActionIcon, Alert, AppShell, Avatar, Box, Burger, Button, Card, Group, Loader, MantineProvider, Menu, NavLink, PasswordInput, ScrollArea, Stack, Text, TextInput, Title, Tooltip, useComputedColorScheme, useMantineColorScheme } from '@mantine/core';
-import { useDisclosure } from '@mantine/hooks';
-import { Notifications } from '@mantine/notifications';
-import { theme } from './theme';
+import { Alert, Box, Button, Card, Loader, PasswordInput, Segmented, Select, Stack, Text, TextInput, Title, Toasts } from './kit';
 import { api, Project } from './api';
-import { Actions, CopyBox, Dot, Modal, useAsync, useToast } from './ui';
+import { Actions, CopyBox, EnvSwitch, Modal, useAsync, useToast } from './ui';
 import { FlagsPage } from './pages/Flags';
 import { FlagPage } from './pages/Flag';
 import { EnvironmentsPage } from './pages/Environments';
@@ -47,7 +44,7 @@ function AuthScreen({ setup, onDone, sso }: { setup: boolean; onDone: () => void
   };
   return (
     <div className="auth">
-      <Card withBorder radius="lg" shadow="xl" padding="xl" w="min(420px, 100%)">
+      <Card>
         <form onSubmit={submit}>
           <Stack>
             <Brand />
@@ -58,7 +55,7 @@ function AuthScreen({ setup, onDone, sso }: { setup: boolean; onDone: () => void
             <TextInput label="Email" type="email" autoComplete="username" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} required />
             <PasswordInput label={setup ? 'Password (10 characters or more)' : 'Password'} autoComplete={setup ? 'new-password' : 'current-password'} value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} required />
             {err && <Alert color="red" variant="light">{err}</Alert>}
-            <Button type="submit" size="md" loading={busy}>{setup ? 'Create owner account' : 'Sign in'}</Button>
+            <Button type="submit" loading={busy}>{setup ? 'Create owner account' : 'Sign in'}</Button>
             {!setup && sso?.enabled && <Button component="a" variant="default" href="/api/v2/auth/oidc/start">Sign in with single sign-on</Button>}
             {ssoError && <Alert color="red" variant="light">{ssoError}</Alert>}
           </Stack>
@@ -104,26 +101,47 @@ function NewProject({ onClose, onCreated }: { onClose: () => void; onCreated: (k
   );
 }
 
-function SchemeToggle() {
-  const { setColorScheme } = useMantineColorScheme();
-  const dark = useComputedColorScheme('light') === 'dark';
+function useTheme() {
+  const [theme, setTheme] = useState(() => document.documentElement.dataset.theme || 'dark');
+  useEffect(() => { document.documentElement.dataset.theme = theme; try { localStorage.setItem('fw.theme', theme); } catch { /* not kept */ } }, [theme]);
+  return [theme, () => setTheme(theme === 'dark' ? 'light' : 'dark')] as const;
+}
+
+/** ⌘K: jump to a page or a flag. */
+function Search({ project, pages, onClose }: { project: string; pages: [string, string][]; onClose: () => void }) {
+  const [q, setQ] = useState('');
+  const flags = useAsync(() => api<{ items: { key: string; name: string }[] }>(`/flags/${project}`), [project]);
+  const all = [
+    ...pages.map(([k, label]) => ({ label, to: `/projects/${project}/${k}`, kind: 'Page' })),
+    ...(flags.data?.items ?? []).map((f) => ({ label: f.name, to: `/projects/${project}/flags/${f.key}`, kind: f.key })),
+  ];
+  const found = all.filter((r) => `${r.label} ${r.kind}`.toLowerCase().includes(q.toLowerCase())).slice(0, 10);
+  const open = (to: string) => { onClose(); go(to); };
   return (
-    <Tooltip label={dark ? 'Light mode' : 'Dark mode'} withArrow>
-      <ActionIcon variant="default" size="lg" aria-label={dark ? 'Switch to light mode' : 'Switch to dark mode'} onClick={() => setColorScheme(dark ? 'light' : 'dark')}>
-        <Icon name={dark ? 'sun' : 'moon'} />
-      </ActionIcon>
-    </Tooltip>
+    <Modal title="Search" onClose={onClose}>
+      <form onSubmit={(e) => { e.preventDefault(); if (found[0]) open(found[0].to); }}>
+        <TextInput data-autofocus aria-label="Search pages and flags" placeholder="Type a page or flag name" value={q} onChange={(e) => setQ(e.target.value)} />
+      </form>
+      <Box mt={8}>
+        {found.map((r) => <button key={r.to} type="button" className="palette-item" onClick={() => open(r.to)}>{r.label}<Text span c="dimmed" size="xs" className="mono" style={{ marginLeft: 'auto' }}>{r.kind}</Text></button>)}
+        {found.length === 0 && <Text c="dimmed" p="sm">Nothing matches.</Text>}
+      </Box>
+    </Modal>
   );
 }
 
-const menuProps = { shadow: 'lg', radius: 'md', width: 240, transitionProps: { transition: 'pop-top-left', duration: 160 } } as const;
+// Sections whose content depends on the chosen environment.
+const BY_ENV = ['flags', 'segments', 'releases', 'approvals', 'insights', 'experiments', 'integrations'];
 
 function Shell({ user, onSignOut }: { user: User; onSignOut: () => void }) {
   const hash = useHash();
   const projects = useAsync(() => api<{ items: Project[] }>('/projects'), []);
   const [newProject, setNewProject] = useState(false);
   const [importing, setImporting] = useState(false);
-  const [navOpen, nav] = useDisclosure(false);
+  const [navOpen, setNavOpen] = useState(false);
+  const [switching, setSwitching] = useState(false);
+  const [searching, setSearching] = useState(false);
+  const [theme, toggleTheme] = useTheme();
   const parts = hash.split('/').filter(Boolean);
   const items = projects.data?.items ?? [];
   const project = items.find((p) => p.key === parts[1]) ?? items[0];
@@ -134,14 +152,22 @@ function Shell({ user, onSignOut }: { user: User; onSignOut: () => void }) {
     const valid = project.environments.find((e) => e.key === saved) ?? project.environments[0];
     setEnvKeyState(valid?.key ?? '');
   }, [project?.key, project?.environments.length]);
-  useEffect(() => nav.close(), [hash]);
+  useEffect(() => { setNavOpen(false); setSwitching(false); }, [hash]);
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); setSearching(true); }
+      if (e.key === 'Escape') setSwitching(false);
+    };
+    window.addEventListener('keydown', key);
+    return () => window.removeEventListener('keydown', key);
+  }, []);
   const setEnvKey = (k: string) => { if (project) localStorage.setItem(`fw.env.${project.key}`, k); setEnvKeyState(k); };
   const created = (k: string) => { setNewProject(false); setImporting(false); projects.reload(); go(`/projects/${k}/flags`); };
 
   if (projects.loading && !projects.data) return <Loading />;
   if (!project) return (
     <div className="auth">
-      <Card withBorder radius="lg" shadow="xl" padding="xl" w="min(420px, 100%)">
+      <Card>
         <Stack>
           <Title order={1}>Welcome to LaunchLightly</Title>
           <Text c="dimmed">Create your first project. It comes with Production and Test environments.</Text>
@@ -155,7 +181,6 @@ function Shell({ user, onSignOut }: { user: User; onSignOut: () => void }) {
 
   const section = parts[0] === 'account' ? 'account' : parts[2] ?? 'flags';
   const props: PageProps = { project, envKey, setEnvKey, user, reloadProjects: projects.reload, params: parts.slice(3) };
-  const env = project.environments.find((e) => e.key === envKey);
   const labels = new Map<string, string>([['flags', 'Flags'], ...extraNav, ['environments', 'Environments'], ['audit', 'Audit log']]);
   // Sidebar grouping. A section registered later but not listed here shows under "More".
   const groups: [string, string[]][] = [
@@ -169,70 +194,63 @@ function Shell({ user, onSignOut }: { user: User; onSignOut: () => void }) {
   const Extra = extraRoutes[section];
   const who = user.name || user.email;
 
+  // Flag targeting has its own switch, which also shows each environment's on/off state.
+  const envData = project.environments.map((e) => ({ value: e.key, label: e.name, dot: e.color }));
+  const envSwitch = BY_ENV.includes(section) && !parts[3]
+    ? <div data-testid="env-menu">{envData.length > 4
+      ? <Select aria-label="Environment" data={envData} value={envKey} onChange={setEnvKey} />
+      : <Segmented label="Environment" data={envData} value={envKey} onChange={setEnvKey} />}</div>
+    : null;
+  const pick = (fn: () => void) => () => { setSwitching(false); fn(); };
+
   return (
-    <AppShell header={{ height: 62 }} navbar={{ width: 240, breakpoint: 'sm', collapsed: { mobile: !navOpen } }} padding="lg" transitionDuration={260}>
-      <AppShell.Header className="shell-header" style={{ '--env': env?.color } as CSSProperties}>
-        <Group h="100%" px="md" justify="space-between" wrap="nowrap">
-          <Group gap="sm" wrap="nowrap">
-            <Burger opened={navOpen} onClick={nav.toggle} hiddenFrom="sm" size="sm" aria-label="Toggle navigation" />
-            <Menu {...menuProps}>
-              <Menu.Target><Button variant="default" data-testid="project-menu" rightSection="▾">{project.name}</Button></Menu.Target>
-              <Menu.Dropdown>
-                <Menu.Label>Projects</Menu.Label>
-                {items.map((p) => <Menu.Item key={p.key} onClick={() => go(`/projects/${p.key}/flags`)} rightSection={p.key === project.key ? '✓' : null}>{p.name}</Menu.Item>)}
-                {user.role === 'admin' && <><Menu.Divider />
-                  <Menu.Item onClick={() => setNewProject(true)}>New project…</Menu.Item>
-                  <Menu.Item onClick={() => setImporting(true)}>Import from LaunchDarkly…</Menu.Item></>}
-              </Menu.Dropdown>
-            </Menu>
-            <Text c="dimmed" fw={600} visibleFrom="md">/ {labels.get(section) ?? 'Account'}{section === 'flags' && parts[3] ? ` / ${parts[3]}` : ''}</Text>
-          </Group>
-          <Group gap="sm" wrap="nowrap">
-            <Menu {...menuProps} position="bottom-end">
-              <Menu.Target><Button variant="default" data-testid="env-menu" leftSection={<Dot color={env?.color} />} rightSection="▾">{env?.name}</Button></Menu.Target>
-              <Menu.Dropdown>
-                <Menu.Label>Environments</Menu.Label>
-                {project.environments.map((e) => <Menu.Item key={e.key} leftSection={<Dot color={e.color} />} rightSection={e.key === envKey ? '✓' : null} onClick={() => setEnvKey(e.key)}>{e.name}</Menu.Item>)}
-              </Menu.Dropdown>
-            </Menu>
-            <SchemeToggle />
-          </Group>
-        </Group>
-      </AppShell.Header>
-      <AppShell.Navbar p="sm" className="shell-nav">
-        <AppShell.Section p="xs"><Brand /></AppShell.Section>
-        <AppShell.Section grow component={ScrollArea}>
-          {groups.map(([title, keys]) => (
-            <Box key={title} mt="md">
-              <Text size="xs" fw={700} c="dimmed" tt="uppercase" px="sm" mb={4} style={{ letterSpacing: '.08em' }}>{title}</Text>
-              {keys.filter((k) => labels.has(k)).map((k) => <NavLink key={k} href={`#/projects/${project.key}/${k}`} active={section === k} label={labels.get(k)} leftSection={<Icon name={k} />} />)}
-            </Box>
-          ))}
-        </AppShell.Section>
-        <AppShell.Section pt="sm" style={{ borderTop: '1px solid var(--mantine-color-default-border)' }}>
-          <Menu {...menuProps} position="top-start">
-            <Menu.Target>
-              <NavLink component="button" label={who} description={user.role} leftSection={<Avatar name={who} color="brand" radius="xl" size={32} />} />
-            </Menu.Target>
-            <Menu.Dropdown>
-              <Menu.Item component="a" href="#/account">Your account</Menu.Item>
-              <Menu.Item color="red" onClick={async () => { await api('/auth/logout', { body: {} }); onSignOut(); }}>Sign out</Menu.Item>
-            </Menu.Dropdown>
-          </Menu>
-        </AppShell.Section>
-      </AppShell.Navbar>
-      <AppShell.Main>
-        <Box className="page" key={`${project.key}/${section}/${parts[3] ?? ''}`} maw={1200} mx="auto" pb={90}>
-          {section === 'flags' && (parts[3] ? <FlagPage {...props} /> : <FlagsPage {...props} />)}
-          {section === 'environments' && <EnvironmentsPage {...props} />}
-          {section === 'audit' && <AuditPage {...props} />}
-          {section === 'account' && <AccountPage {...props} />}
-          {Extra && <Extra {...props} />}
-        </Box>
-      </AppShell.Main>
+    <div className="stage">
+      <div className="frame">
+        <aside className="side" data-open={navOpen || undefined}>
+          <Box px={6} pb={10}><Brand /></Box>
+          <button type="button" className="search-field" onClick={() => setSearching(true)}><Icon name="search" /><span style={{ flex: 1 }}>Search…</span><span className="kbd">⌘</span><span className="kbd">K</span></button>
+          <div className="switch-anchor" style={{ margin: '8px 0 2px' }}>
+            <button type="button" className="search-field" data-testid="project-menu" aria-expanded={switching} onClick={() => setSwitching(!switching)}>
+              <span className="kbd">{project.name.slice(0, 1).toUpperCase()}</span><span style={{ flex: 1, color: 'var(--fg)' }}>{project.name}</span>⇅
+            </button>
+            {switching && <div className="menu" role="menu">
+              <div className="menu-label">Projects</div>
+              {items.map((p) => <button key={p.key} type="button" role="menuitem" className="menu-item" onClick={pick(() => go(`/projects/${p.key}/flags`))}>{p.name}{p.key === project.key && <span style={{ marginLeft: 'auto' }}>✓</span>}</button>)}
+              {user.role === 'admin' && <><div className="menu-sep" />
+                <button type="button" role="menuitem" className="menu-item" onClick={pick(() => setNewProject(true))}>New project…</button>
+                <button type="button" role="menuitem" className="menu-item" onClick={pick(() => setImporting(true))}>Import from LaunchDarkly…</button></>}
+            </div>}
+          </div>
+          <nav className="side-scroll thin-scroll">
+            {groups.map(([title, keys]) => (
+              <Box key={title}>
+                <div className="nav-label">{title}</div>
+                {keys.filter((k) => labels.has(k)).map((k) => <a key={k} className="nav-item" href={`#/projects/${project.key}/${k}`} aria-current={section === k ? 'page' : undefined}><Icon name={k} />{labels.get(k)}</a>)}
+              </Box>
+            ))}
+          </nav>
+          <a className="nav-item" href="#/account" title={`${who} · ${user.role}`} aria-current={section === 'account' ? 'page' : undefined}><Icon name="account" />{who}</a>
+          <button type="button" className="nav-item" onClick={toggleTheme}><Icon name={theme === 'dark' ? 'sun' : 'moon'} />{theme === 'dark' ? 'Light mode' : 'Dark mode'}</button>
+          <button type="button" className="nav-item" onClick={async () => { await api('/auth/logout', { body: {} }); onSignOut(); }}><Icon name="signout" />Sign out</button>
+        </aside>
+        <div className="scrim-side" onClick={() => setNavOpen(false)} />
+        <main className="pane thin-scroll">
+          <button type="button" className="icon-btn menu-btn" aria-label="Open navigation" onClick={() => setNavOpen(true)}><Icon name="menu" /></button>
+          <EnvSwitch.Provider value={envSwitch}>
+            <div className="content" key={`${project.key}/${section}/${parts[3] ?? ''}`}>
+              {section === 'flags' && (parts[3] ? <FlagPage {...props} /> : <FlagsPage {...props} />)}
+              {section === 'environments' && <EnvironmentsPage {...props} />}
+              {section === 'audit' && <AuditPage {...props} />}
+              {section === 'account' && <AccountPage {...props} />}
+              {Extra && <Extra {...props} />}
+            </div>
+          </EnvSwitch.Provider>
+        </main>
+      </div>
+      {searching && <Search project={project.key} pages={[...labels]} onClose={() => setSearching(false)} />}
       {newProject && <NewProject onClose={() => setNewProject(false)} onCreated={created} />}
       {importing && <ImportProject onClose={() => setImporting(false)} onDone={created} />}
-    </AppShell>
+    </div>
   );
 }
 
@@ -243,11 +261,11 @@ function App() {
   return <Shell user={state.data.user} onSignOut={state.reload} />;
 }
 
+try { document.documentElement.dataset.theme = localStorage.getItem('fw.theme') || 'dark'; } catch { document.documentElement.dataset.theme = 'dark'; }
+
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <MantineProvider theme={theme} defaultColorScheme="auto">
-      <Notifications position="top-right" />
-      <App />
-    </MantineProvider>
+    <App />
+    <Toasts />
   </StrictMode>,
 );

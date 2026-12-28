@@ -1,4 +1,4 @@
-import { Box, Button, PasswordInput, Stack } from '@mantine/core';
+import { Box, Button, PasswordInput, Stack } from '../kit';
 import { PageHeader, Panel, useToast } from '../ui';
 import { useState } from 'react';
 import { api } from '../api';

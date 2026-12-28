@@ -1,4 +1,4 @@
-import { Button, Group, MultiSelect, Progress, SimpleGrid, Stack, Table, Text, TextInput, Timeline } from '@mantine/core';
+import { Button, Group, MultiSelect, Progress, SimpleGrid, Stack, Table, Text, TextInput, Timeline } from '../kit';
 import { Actions, DataTable, Empty, Modal, PageHeader, Panel, Pick, Pill, useAsync, useToast } from '../ui';
 import { useState } from 'react';
 import { ago, api, Project } from '../api';

@@ -1,8 +1,12 @@
+import { createPortal } from 'react-dom';
 import { ReactNode, useCallback, useEffect, useState } from 'react';
-import { ActionIcon, Badge, Box, Card, Code, CopyButton, Group, Modal as MModal, Select, SelectProps, Skeleton, Stack, Switch as MSwitch, Table, TagsInput, Text, Title, Tooltip } from '@mantine/core';
-import { notifications } from '@mantine/notifications';
+import { ActionIcon, Badge, Box, Button, Card, Code, CopyButton, Group, Select, SelectProps, Skeleton, Stack, Switch as Toggle, Table, TagsInput, Text, Title, Tooltip, showToast } from './kit';
+import { createContext, useContext } from 'react';
 
-const VAR_COLORS = ['#7c5cfc', '#e8710a', '#0ea5e9', '#0d9488', '#db2777', '#65a30d', '#ca8a04', '#0891b2'];
+/** The environment switch, shown in the header of the pages that depend on the environment. */
+export const EnvSwitch = createContext<ReactNode>(null);
+
+const VAR_COLORS = ['#d25a12', '#2a78d6', '#1f9d55', '#0d9488', '#db2777', '#65a30d', '#ca8a04', '#0891b2'];
 export const varColor = (i: number) => VAR_COLORS[i % VAR_COLORS.length];
 
 export function VarBadge({ i }: { i: number }) {
@@ -12,27 +16,32 @@ export function VarBadge({ i }: { i: number }) {
 export const Dot = ({ color }: { color?: string }) => <span className="dot" style={{ background: color }} />;
 
 export function Switch({ on, onChange, disabled, label }: { on: boolean; onChange: (v: boolean) => void; disabled?: boolean; label: string }) {
-  return <MSwitch size="md" color="teal" checked={on} disabled={disabled} aria-label={label}
-    onClick={(e) => e.stopPropagation()} onChange={(e) => onChange(e.currentTarget.checked)} />;
+  return <Toggle checked={on} disabled={disabled} label={label} onClick={(e) => e.stopPropagation()} onChange={onChange} />;
 }
 
-/** Mounted by the caller when needed; opens on mount so that it animates in, and animates out when dismissed. */
+/** Mounted by the caller when needed. */
 export function Modal({ title, children, onClose, wide }: { title: string; children: ReactNode; onClose: () => void; wide?: boolean }) {
-  const [opened, setOpened] = useState(false);
-  useEffect(() => setOpened(true), []);
-  return (
-    <MModal opened={opened} onClose={() => setOpened(false)} onExitTransitionEnd={onClose} title={title} size={wide ? 'xl' : 'md'}
-      centered radius="lg" overlayProps={{ backgroundOpacity: 0.45, blur: 4 }} transitionProps={{ transition: 'pop', duration: 220 }}>
-      {children}
-    </MModal>
-  );
+  useEffect(() => {
+    const esc = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    window.addEventListener('keydown', esc);
+    return () => window.removeEventListener('keydown', esc);
+  }, [onClose]);
+  return createPortal(
+    <div className="modal-layer">
+      <div className="scrim" />
+      <div className="modal-wrap" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+        <div className="modal" role="dialog" aria-modal="true" aria-label={title} data-wide={wide || undefined}
+          ref={(el) => { if (el && !el.contains(document.activeElement)) el.querySelector<HTMLElement>('[data-autofocus], input, textarea, select, button')?.focus(); }}>
+          <div className="modal-head"><h2 className="t-h2">{title}</h2></div>
+          <div className="modal-body">{children}</div>
+        </div>
+      </div>
+    </div>, document.body);
 }
 
 export const Actions = ({ children }: { children: ReactNode }) => <Group justify="flex-end" gap="sm" mt="lg">{children}</Group>;
 
-export const useToast = () => useCallback((text: string, error?: boolean) => {
-  notifications.show({ message: text, color: error ? 'red' : 'teal', autoClose: error ? 6000 : 3000, withBorder: true, className: error ? 'toast error' : 'toast' });
-}, []);
+export const useToast = () => useCallback((text: string, error?: boolean) => showToast(text, error), []);
 
 export function CopyBox({ value }: { value: string; secret?: boolean }) {
   return (
@@ -52,26 +61,26 @@ export function CopyBox({ value }: { value: string; secret?: boolean }) {
 /** A list of strings shown as chips. Enter or a comma adds one. */
 export function ListInput({ value, onChange, placeholder, label }: { value: string[]; onChange: (v: string[]) => void; placeholder?: string; label?: string }) {
   return <TagsInput label={label} value={value} onChange={(v) => onChange(v.map((x) => x.trim()).filter(Boolean))}
-    placeholder={value.length ? undefined : placeholder} splitChars={[',', '\n']} acceptValueOnBlur />;
+    placeholder={value.length ? undefined : placeholder} />;
 }
 
-export function Pick({ onChange, ...props }: Omit<SelectProps, 'onChange'> & { onChange: (v: string) => void }) {
-  return <Select allowDeselect={false} checkIconPosition="right" comboboxProps={{ transitionProps: { transition: 'pop-top-left', duration: 160 }, shadow: 'md' }}
-    onChange={(v) => v !== null && onChange(v)} {...props} />;
+export function Pick(props: SelectProps & { onChange: (v: string) => void }) {
+  return <Select {...props} />;
 }
 
 export function PageHeader({ title, sub, action }: { title: ReactNode; sub?: ReactNode; action?: ReactNode }) {
+  const env = useContext(EnvSwitch);
   return (
-    <Group justify="space-between" align="flex-end">
-      <Box><Title order={1}>{title}</Title>{sub && <Text c="dimmed" component="div">{sub}</Text>}</Box>
-      {action}
+    <Group justify="space-between" align="flex-start">
+      <Box><Title order={1}>{title}</Title>{sub && <Text c="dimmed" component="div" mt={4}>{sub}</Text>}</Box>
+      <Group gap={8}>{env}{action}</Group>
     </Group>
   );
 }
 
 export function Panel({ title, sub, action, children, flush, className }: { title?: ReactNode; sub?: ReactNode; action?: ReactNode; children?: ReactNode; flush?: boolean; className?: string }) {
   return (
-    <Card withBorder radius="lg" shadow="xs" padding={0} className={`panel ${className ?? ''}`}>
+    <Card padding={0} className={className}>
       {(title || action) && (
         <Group justify="space-between" px="lg" py="md" wrap="nowrap" align="flex-start">
           <Box>{title && <Title order={3}>{title}</Title>}{sub && <Text size="sm" c="dimmed" component="div">{sub}</Text>}</Box>

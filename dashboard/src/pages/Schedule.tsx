@@ -1,4 +1,4 @@
-import { Button, Group, Table, Text, TextInput } from '@mantine/core';
+import { Button, Group, Table, Text, TextInput } from '../kit';
 import { DataTable, Panel, Pick, Pill, useAsync, useToast } from '../ui';
 import { useState } from 'react';
 import { api, fmtDate } from '../api';

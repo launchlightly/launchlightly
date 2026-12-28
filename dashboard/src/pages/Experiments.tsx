@@ -1,4 +1,4 @@
-import { Button, Checkbox, Group, Progress, Radio, SimpleGrid, Stack, Table, Tabs, Text, TextInput } from '@mantine/core';
+import { Button, Checkbox, Group, Progress, Radio, SimpleGrid, Stack, Table, Tabs, Text, TextInput } from '../kit';
 import { Actions, DataTable, Dot, Empty, Modal, PageHeader, Panel, Pick, Pill, useAsync, useToast, varColor } from '../ui';
 import { useState } from 'react';
 import { ago, api, FlagSummary, fmtValue } from '../api';

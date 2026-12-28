@@ -1,4 +1,4 @@
-import { ActionIcon, Button, Checkbox, Fieldset, FileInput, Group, SimpleGrid, Stack, Table, Text, TextInput, Title } from '@mantine/core';
+import { ActionIcon, Button, Checkbox, Fieldset, FileInput, Group, SimpleGrid, Stack, Table, Text, TextInput, Title } from '../kit';
 import { Actions, DataTable, Dot, Empty, ListInput, Modal, PageHeader, Panel, Pick, Pill, useAsync, useToast } from '../ui';
 import { useEffect, useState } from 'react';
 import { ago, api, Clause, OPERATORS, Segment } from '../api';

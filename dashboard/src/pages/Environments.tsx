@@ -1,4 +1,4 @@
-import { Accordion, Button, Code, ColorInput, Group, SegmentedControl, SimpleGrid, Stack, Text, TextInput } from '@mantine/core';
+import { Disclosure, Button, Code, ColorInput, Group, SegmentedControl, SimpleGrid, Stack, Text, TextInput } from '../kit';
 import { Actions, CopyBox, Dot, Modal, PageHeader, Panel, Pick, Switch, useToast } from '../ui';
 import { useState } from 'react';
 import { api, Environment } from '../api';
@@ -85,7 +85,7 @@ export function EnvironmentsPage({ project, user, reloadProjects }: PageProps) {
               <Setting label="Every change needs a comment">
                 <Switch label="Require comments" on={!!e.requireComments} disabled={!isAdmin} onChange={(v) => patch(e.key, { requireComments: v }, `Comments ${v ? 'required' : 'optional'}`)} /></Setting>
             </SimpleGrid>
-            <Accordion variant="contained"><Accordion.Item value="sdk"><Accordion.Control>SDK setup snippets</Accordion.Control><Accordion.Panel><Snippet env={e} origin={origin} /></Accordion.Panel></Accordion.Item></Accordion>
+            <Disclosure title="SDK setup snippets"><Snippet env={e} origin={origin} /></Disclosure>
           </Panel>
         ))}
       </Stack>
