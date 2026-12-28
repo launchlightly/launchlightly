@@ -1,4 +1,4 @@
-import { Accordion, Avatar, Button, Code, Group, Stack, Table, Text, TextInput } from '@mantine/core';
+import { Disclosure, Avatar, Button, Code, Group, Stack, Table, Text, TextInput } from '../kit';
 import { Actions, CopyBox, DataTable, Modal, PageHeader, Panel, Pick, useAsync, useToast } from '../ui';
 import { useState } from 'react';
 import { ago, api, fmtDate } from '../api';
@@ -52,7 +52,7 @@ export function TeamPage({ user }: PageProps) {
               <Table.Td><Text size="sm" c="dimmed">{t.lastUsed ? ago(t.lastUsed) : 'never'}</Text></Table.Td>
               <Table.Td><Button variant="subtle" color="red" size="compact-sm" onClick={() => confirm(`Delete token ${t.name}?`) && run(() => api(`/tokens/${t._id}`, { method: 'DELETE' }), 'Token deleted')}>Delete</Button></Table.Td></Table.Tr>
           ))}</DataTable>}
-        <Accordion variant="contained"><Accordion.Item value="rest"><Accordion.Control>Using the REST API</Accordion.Control><Accordion.Panel>
+        <Disclosure title="Using the REST API">
           <Code block>{`curl -H "Authorization: api-…" ${location.origin}/api/v2/flags/PROJECT
 
 # Turn a flag on with a semantic patch
@@ -60,7 +60,7 @@ curl -X PATCH -H "Authorization: api-…" \\
   -H "Content-Type: application/json; domain-model=launchdarkly.semanticpatch" \\
   -d '{"environmentKey":"production","instructions":[{"kind":"turnFlagOn"}]}' \\
   ${location.origin}/api/v2/flags/PROJECT/FLAG`}</Code>
-        </Accordion.Panel></Accordion.Item></Accordion>
+        </Disclosure>
       </Panel>
 
       {invite && (

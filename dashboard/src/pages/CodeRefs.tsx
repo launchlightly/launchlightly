@@ -1,4 +1,4 @@
-import { Anchor, Code, Stack, Text } from '@mantine/core';
+import { Anchor, Code, Stack, Text } from '../kit';
 import { Empty, Panel, useAsync } from '../ui';
 import { ago, api } from '../api';
 

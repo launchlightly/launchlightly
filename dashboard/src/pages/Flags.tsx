@@ -1,9 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Anchor, Badge, Button, Card, Checkbox, Group, SegmentedControl, SimpleGrid, Stack, Table, Text, TextInput, ThemeIcon } from '@mantine/core';
+import { Anchor, Badge, Button, Box, Checkbox, Group, SegmentedControl, SimpleGrid, Stack, Table, Text, TextInput } from '../kit';
 import { ago, api, FlagKind, FlagSummary, fmtValue, Variation } from '../api';
 import { canWrite, go, PageProps } from '../nav';
-import { Actions, DataTable, Dot, Empty, Modal, PageHeader, Panel, Pick, Switch, useAsync, useToast, VarBadge } from '../ui';
-import { Icon } from '../icons';
+import { Actions, DataTable, Empty, Modal, PageHeader, Pick, Switch, useAsync, useToast, VarBadge } from '../ui';
 
 function NewFlag({ project, onClose, onCreated }: { project: string; onClose: () => void; onCreated: (k: string) => void }) {
   const toast = useToast();
@@ -81,34 +80,11 @@ function NewFlag({ project, onClose, onCreated }: { project: string; onClose: ()
   );
 }
 
-/** Counts up to the value when it first appears or changes. */
-function CountUp({ value }: { value: number }) {
-  const [shown, setShown] = useState(0);
-  useEffect(() => {
-    if (matchMedia('(prefers-reduced-motion: reduce)').matches) { setShown(value); return; }
-    let frame = 0;
-    const start = performance.now();
-    const step = (t: number) => {
-      const p = Math.min(1, Math.max(0, (t - start) / 600));
-      setShown(Math.round(value * (1 - (1 - p) ** 3)));
-      if (p < 1) frame = requestAnimationFrame(step);
-    };
-    frame = requestAnimationFrame(step);
-    return () => cancelAnimationFrame(frame);
-  }, [value]);
-  return <>{shown}</>;
-}
-
-function Stat({ label, value, note, icon, color }: { label: string; value: number; note: string; icon: string; color: string }) {
+function Stat({ label, value, note, on, pick }: { label: string; value: number; note: string; on: boolean; pick: () => void }) {
   return (
-    <Card withBorder radius="lg" shadow="xs" padding="lg" className="stat">
-      <Group justify="space-between" wrap="nowrap">
-        <Text size="sm" c="dimmed">{label}</Text>
-        <ThemeIcon variant="light" color={color} size="lg" radius="md"><Icon name={icon} /></ThemeIcon>
-      </Group>
-      <Text fz={30} fw={700} lh={1.2} style={{ fontVariantNumeric: 'tabular-nums' }}><CountUp value={value} /></Text>
-      <Text size="xs" c="dimmed">{note}</Text>
-    </Card>
+    <button type="button" className="stat metric-tab" data-on={on || undefined} aria-pressed={on} onClick={pick}>
+      <span className="eyebrow">{label}</span><span className="metric">{value}</span><span className="caption">{note}</span>
+    </button>
   );
 }
 
@@ -118,10 +94,11 @@ export function FlagsPage({ project, envKey, user }: PageProps) {
   const [q, setQ] = useState('');
   const [view, setView] = useState('active');
   const [creating, setCreating] = useState(false);
+  const [filter, setFilter] = useState<'all' | 'on' | 'changed' | 'temp'>('all');
   const env = project.environments.find((e) => e.key === envKey);
   const showArchived = view === 'archived';
   const list = useMemo(() => (flags.data?.items ?? []).filter((f) =>
-    f.archived === showArchived && (!q || `${f.key} ${f.name} ${f.tags.join(' ')}`.toLowerCase().includes(q.toLowerCase()))), [flags.data, q, showArchived]);
+    f.archived === showArchived && (filter === 'all' || (filter === 'on' ? f.environments[envKey]?.on : filter === 'temp' ? f.temporary : Date.now() - (f.environments[envKey]?.lastModified ?? 0) < 7 * 86400_000)) && (!q || `${f.key} ${f.name} ${f.tags.join(' ')}`.toLowerCase().includes(q.toLowerCase()))), [flags.data, q, showArchived, filter, envKey]);
   const active = (flags.data?.items ?? []).filter((f) => !f.archived);
   const onCount = active.filter((f) => f.environments[envKey]?.on).length;
   const recent = active.filter((f) => Date.now() - (f.environments[envKey]?.lastModified ?? 0) < 7 * 86400_000).length;
@@ -136,21 +113,20 @@ export function FlagsPage({ project, envKey, user }: PageProps) {
 
   return (
     <Stack gap="lg">
-      <PageHeader title="Flags" sub={<>{project.name} · <Dot color={env?.color} /> {env?.name}</>}
-        action={canWrite(user) && <Button onClick={() => setCreating(true)}>New flag</Button>} />
-      <SimpleGrid cols={{ base: 2, md: 4 }} className="rise">
-        <Stat label="Flags" value={active.length} note="in this project" icon="flags" color="brand" />
-        <Stat label={`On in ${env?.name}`} value={onCount} note={`${active.length - onCount} off`} icon="approvals" color="teal" />
-        <Stat label="Changed this week" value={recent} note={`in ${env?.name}`} icon="audit" color="pink" />
-        <Stat label="Temporary" value={active.filter((f) => f.temporary).length} note="remove from code later" icon="releases" color="orange" />
+      <PageHeader title="Flags" action={canWrite(user) && <Button onClick={() => setCreating(true)}>New flag</Button>} />
+      <SimpleGrid cols={{ base: 2, md: 4 }} mx={-16}>
+        <Stat label="Flags" value={active.length} note="in this project" on={filter === 'all'} pick={() => setFilter('all')} />
+        <Stat label="On" value={onCount} note={`${active.length - onCount} off in ${env?.name}`} on={filter === 'on'} pick={() => setFilter('on')} />
+        <Stat label="Changed this week" value={recent} note={`in ${env?.name}`} on={filter === 'changed'} pick={() => setFilter('changed')} />
+        <Stat label="Temporary" value={active.filter((f) => f.temporary).length} note="remove from code later" on={filter === 'temp'} pick={() => setFilter('temp')} />
       </SimpleGrid>
-      <Panel flush>
-        <Group p="md" gap="sm">
-          <TextInput style={{ flex: '1 1 240px' }} aria-label="Search flags" placeholder="Search by key, name or tag" value={q} onChange={(e) => setQ(e.target.value)} />
-          <SegmentedControl value={view} onChange={setView} transitionDuration={250} data={[{ value: 'active', label: 'Active' }, { value: 'archived', label: 'Archived' }]} />
+      <Box>
+        <Group gap={8} mb={12}>
+          <TextInput w={320} aria-label="Search flags" placeholder="Search by key, name or tag" value={q} onChange={(e) => setQ(e.target.value)} />
+          <SegmentedControl value={view} onChange={setView} data={[{ value: 'active', label: 'Active' }, { value: 'archived', label: 'Archived' }]} />
         </Group>
         {flags.error && <Empty>{flags.error}</Empty>}
-        {!flags.error && list.length === 0 && <Empty loading={flags.loading}>{q ? 'No flags match.' : showArchived ? 'No archived flags.' : 'No flags yet. Create one to get started.'}</Empty>}
+        {!flags.error && list.length === 0 && <Empty loading={flags.loading}>{q || filter !== 'all' ? 'No flags match.' : showArchived ? 'No archived flags.' : 'No flags yet. Create one to get started.'}</Empty>}
         {list.length > 0 && (
           <DataTable head={['Flag', 'Type', 'Targeting', 'Changed', env?.name]}>
             {list.map((f) => {
@@ -158,7 +134,7 @@ export function FlagsPage({ project, envKey, user }: PageProps) {
               return (
                 <Table.Tr key={f.key} className="clickable" onClick={() => go(`/projects/${project.key}/flags/${f.key}`)}>
                   <Table.Td>
-                    <Group gap={6}><Anchor fw={600} c="var(--mantine-color-text)" href={`#/projects/${project.key}/flags/${f.key}`}>{f.name}</Anchor>
+                    <Group gap={6}><Anchor fw={600} c="var(--fg)" href={`#/projects/${project.key}/flags/${f.key}`}>{f.name}</Anchor>
                       {f.tags.map((t) => <Badge key={t} variant="outline" color="gray" size="sm">{t}</Badge>)}</Group>
                     <Text size="xs" c="dimmed" className="mono">{f.key}</Text>
                   </Table.Td>
@@ -173,7 +149,7 @@ export function FlagsPage({ project, envKey, user }: PageProps) {
             })}
           </DataTable>
         )}
-      </Panel>
+      </Box>
       {creating && <NewFlag project={project.key} onClose={() => setCreating(false)} onCreated={(k) => { setCreating(false); go(`/projects/${project.key}/flags/${k}`); }} />}
     </Stack>
   );

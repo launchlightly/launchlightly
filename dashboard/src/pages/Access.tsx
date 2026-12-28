@@ -1,4 +1,4 @@
-import { Button, Checkbox, Group, SimpleGrid, Spoiler, Stack, Table, Text, Textarea, TextInput } from '@mantine/core';
+import { Button, Checkbox, Group, SimpleGrid, Disclosure, Stack, Table, Text, Textarea, TextInput } from '../kit';
 import { Actions, DataTable, Dot, Empty, Json, Modal, PageHeader, Panel, Pill, useAsync, useToast } from '../ui';
 import { useState } from 'react';
 import { ago, api } from '../api';
@@ -108,7 +108,7 @@ export function ApprovalsPage({ project, envKey, user }: PageProps) {
         {(list.data?.items.length ?? 0) === 0 ? <Empty loading={list.loading}>No change requests in this environment.</Empty> : <DataTable head={['Change', 'Status', 'Reviews', '']}>
           {list.data!.items.map((a) => <Table.Tr key={a._id}>
             <Table.Td><b className="mono">{a.flagKey}</b><Text size="sm">{a.description}</Text><Text size="xs" c="dimmed">{a.requestorName}, {ago(a.creationDate)}</Text>
-              <Spoiler maxHeight={0} showLabel="What changes" hideLabel="Hide"><Json value={a.instructions.length ? a.instructions : a.config} /></Spoiler></Table.Td>
+              <Disclosure title="What changes"><Json value={a.instructions.length ? a.instructions : a.config} /></Disclosure></Table.Td>
             <Table.Td><Pill on={a.reviewStatus === 'approved'}>{a.status === 'completed' ? 'Applied' : a.status === 'failed' ? 'Failed' : a.reviewStatus}</Pill></Table.Td>
             <Table.Td>{a.allReviews.map((r, i) => <Text size="sm" key={i}>{r.memberName}: {r.kind}{r.comment ? `, "${r.comment}"` : ''}</Text>)}</Table.Td>
             <Table.Td>{a.status === 'pending' && user.role !== 'reader' && <Group gap="xs">

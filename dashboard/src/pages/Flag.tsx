@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ActionIcon, Affix, Anchor, Badge, Button, Checkbox, Fieldset, Group, Paper, Progress, SimpleGrid, Stack, Tabs, Text, Textarea, TextInput, Title, Transition } from '@mantine/core';
+import { ActionIcon, Anchor, Badge, Button, Checkbox, Fieldset, Group, Progress, Segmented, SimpleGrid, Stack, Tabs, Text, Textarea, TextInput, Title } from '../kit';
 import { CodeRefs } from './CodeRefs';
 import { FlagTriggers } from './Integrations';
 import { FlagRelease } from './Release';
 import { ago, api, Clause, EnvConfig, Flag, FlagSummary, fmtValue, newRuleId, OPERATORS, Rule, Serve, Variation } from '../api';
 import { canWrite, go, PageProps } from '../nav';
-import { Actions, Dot, Empty, Json, ListInput, Modal, Panel, Pick, Pill, Switch, useAsync, useToast, VarBadge, varColor } from '../ui';
+import { Actions, Empty, Json, ListInput, Modal, Panel, Pick, Switch, useAsync, useToast, VarBadge, varColor } from '../ui';
 import { AuditList } from './Audit';
 import { FlagInsights } from './Insights';
 import { Schedule } from './Schedule';
@@ -219,19 +219,13 @@ function Targeting({ flag, envKey, project, readOnly, allFlags, segments, onSave
         <VariationSelect value={cfg.offVariation} variations={vars} allowNone disabled={readOnly} onChange={(offVariation) => set({ offVariation })} />
       </Panel>
 
-      <Affix position={{ bottom: 20, right: 20 }} zIndex={150}>
-        <Transition mounted={dirty && !readOnly} transition="slide-up" duration={280}>
-          {(style) => (
-            <Paper withBorder shadow="xl" radius="lg" p="sm" className="savebar" style={style}>
-              <Group gap="sm">
-                <Text fw={600} size="sm" px="xs">Unsaved changes to {flag.name}</Text>
-                <Button variant="default" onClick={() => setCfg(clone(strip(original)))}>Discard</Button>
-                <Button onClick={() => setReview(true)}>Review and save</Button>
-              </Group>
-            </Paper>
-          )}
-        </Transition>
-      </Affix>
+      {dirty && !readOnly && (
+        <div className="bulk-bar">
+          <Text fw={500}>Unsaved changes to {flag.name}</Text>
+          <Button variant="subtle" onClick={() => setCfg(clone(strip(original)))}>Discard</Button>
+          <Button onClick={() => setReview(true)}>Review and save</Button>
+        </div>
+      )}
       {review && (
         <Modal title="Review changes" onClose={() => setReview(false)} wide>
           <SimpleGrid cols={{ base: 1, sm: 2 }}>
@@ -359,12 +353,8 @@ export function FlagPage({ project, envKey, setEnvKey, user, params }: PageProps
         <div className="page" key={tab}>
           {tab === 'targeting' && (
             <Stack>
-              <Group gap="xs">
-                {project.environments.map((e) => (
-                  <Button key={e.key} variant={e.key === envKey ? 'light' : 'default'} leftSection={<Dot color={e.color} />} onClick={() => setEnvKey(e.key)}
-                    rightSection={<Pill on={f.environments[e.key]?.on}>{f.environments[e.key]?.on ? 'On' : 'Off'}</Pill>}>{e.name}</Button>
-                ))}
-              </Group>
+              <Segmented label="Environment" value={envKey} onChange={setEnvKey}
+                data={project.environments.map((e) => ({ value: e.key, label: `${e.name} · ${f.environments[e.key]?.on ? 'On' : 'Off'}`, dot: e.color }))} />
               {f.environments[envKey] && <Targeting key={envKey} flag={f} envKey={envKey} project={project.key} readOnly={readOnly || f.archived}
                 allFlags={all.data?.items ?? []} segments={segments} onSaved={flag.reload} />}
               {f.environments[envKey] && !f.archived && <Schedule project={project.key} envKey={envKey} flagKey={f.key} readOnly={readOnly} />}

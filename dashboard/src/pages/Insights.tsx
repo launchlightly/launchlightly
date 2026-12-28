@@ -1,4 +1,4 @@
-import { Badge, Button, Group, Progress, SimpleGrid, Stack, Table, Tabs, Text, TextInput, Title } from '@mantine/core';
+import { Badge, Button, Group, Progress, SimpleGrid, Stack, Table, Tabs, Text, TextInput, Title } from '../kit';
 import { DataTable, Dot, Empty, Json, PageHeader, Panel, useAsync, varColor } from '../ui';
 import { useEffect, useRef, useState } from 'react';
 import { ago, api, FlagSummary, fmtDate, fmtValue } from '../api';
@@ -184,9 +184,9 @@ export function FlagInsights({ project, envKey, flagKey, variations }: { project
               {Object.entries(d.by).map(([v, n]) => {
                 const h = (n / max) * 140;
                 y -= h;
-                return <rect key={v} className="bar" x={i * 50 + 8} y={y} width={34} height={h} rx={3} fill={Number(v) < 0 ? 'var(--mantine-color-gray-5)' : varColor(Number(v))}><title>{`${d.day} variation ${Number(v) + 1}: ${n}`}</title></rect>;
+                return <rect key={v} className="bar" x={i * 50 + 8} y={y} width={34} height={h} rx={3} fill={Number(v) < 0 ? 'var(--faint)' : varColor(Number(v))}><title>{`${d.day} variation ${Number(v) + 1}: ${n}`}</title></rect>;
               })}
-              <text x={i * 50 + 25} y={176} fontSize="10" textAnchor="middle" fill="var(--mantine-color-dimmed)">{d.day.slice(5)}</text>
+              <text x={i * 50 + 25} y={176} fontSize="10" textAnchor="middle" fill="var(--muted)">{d.day.slice(5)}</text>
             </g>
           );
         })}
