@@ -1,0 +1,18 @@
+{
+  "name": "dropin-test",
+  "private": true,
+  "type": "module",
+  "description": "A small LaunchDarkly app, and tests recorded against LaunchDarkly, to prove a URL and key swap works",
+  "scripts": {
+    "setup": "node setup.mjs",
+    "record": "node test.mjs --target=launchdarkly --record",
+    "test:launchdarkly": "node test.mjs --target=launchdarkly",
+    "import": "node import.mjs",
+    "test:launchlightly": "node test.mjs --target=launchlightly"
+  },
+  "dependencies": {
+    "@launchdarkly/node-server-sdk": "9.18.1",
+    "launchdarkly-js-client-sdk": "3.9.7",
+    "playwright": "1.66.1"
+  }
+}
