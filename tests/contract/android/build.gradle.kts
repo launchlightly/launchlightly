@@ -1,11 +1,11 @@
 // Runs LaunchDarkly's real Android SDK on the JVM with Robolectric (an Android framework
-// stand-in), pointed at a local Flagwire. See tests/contract/android/README.md.
+// stand-in), pointed at a local LaunchLightly. See tests/contract/android/README.md.
 plugins {
     id("com.android.library") version "8.7.3"
 }
 
 android {
-    namespace = "dev.flagwire.contract"
+    namespace = "dev.launchlightly.contract"
     compileSdk = 34
     defaultConfig { minSdk = 21 }
     compileOptions {
@@ -16,7 +16,7 @@ android {
         unitTests {
             isIncludeAndroidResources = true
             all {
-                it.systemProperty("flagwire.state", System.getenv("FLAGWIRE_ANDROID_STATE") ?: "")
+                it.systemProperty("launchlightly.state", System.getenv("LAUNCHLIGHTLY_ANDROID_STATE") ?: "")
                 it.testLogging { events("passed", "failed"); showStandardStreams = true; exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL }
             }
         }

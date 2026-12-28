@@ -98,7 +98,7 @@ for (const [key, config] of [['slack', { url: `${R}/slack` }], ['msteams', { url
   check(`${key} subscription is created`, r.status === 201 && r.data.kind === key && r.data._id, JSON.stringify(r.data));
 }
 r = await call('/integrations/pagerduty', { body: { name: 'x', config: {} } });
-check('an integration Flagwire cannot send to is refused', r.status === 400);
+check('an integration LaunchLightly cannot send to is refused', r.status === 400);
 clear();
 await toggle('production', 'banner', true, 'turning on the banner');
 const [slack] = await waitFor((g) => g.path === '/slack');
@@ -188,7 +188,7 @@ const [mp] = await waitFor((g) => g.path === '/mparticle/v2/bulkevents');
 const [az] = await waitFor((g) => g.path.startsWith('/azure/events/messages'));
 check('http export gets the raw events with project and environment', exp?.json?.project === P && exp.json.environment === 'test'
   && exp.json.events.some((e) => e.kind === 'custom' && e.key === 'purchase' && e.metricValue === 49.5), exp?.body?.slice(0, 300));
-check('http export is signed', exp?.headers['x-flagwire-signature'] === createHmac('sha256', 'export-secret').update(exp?.body ?? '').digest('hex'));
+check('http export is signed', exp?.headers['x-launchlightly-signature'] === createHmac('sha256', 'export-secret').update(exp?.body ?? '').digest('hex'));
 const segBatch = seg?.json?.batch ?? [];
 check('Segment gets track and identify calls with Basic auth', seg?.headers.authorization === `Basic ${Buffer.from('seg-write-key:').toString('base64')}`
   && segBatch.some((m) => m.type === 'track' && m.event === 'purchase' && m.userId === 'exporter-1' && m.properties.plan === 'pro' && m.properties.metricValue === 49.5)

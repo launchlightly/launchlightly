@@ -32,9 +32,9 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm run build
-      - name: Start Flagwire locally
+      - name: Start LaunchLightly locally
         run: |
-          printf 'SESSION_SECRET=ci-session-secret-0123456789abcdef\nADMIN_BOOTSTRAP_TOKEN=local-bootstrap-token\nEVENTS_MODE=full\nOIDC_ISSUER=http://127.0.0.1:8798\nOIDC_CLIENT_ID=flagwire-test\nOIDC_CLIENT_SECRET=test-client-secret\nOIDC_ALLOWED_DOMAINS=flagwire.test\n' > .dev.vars
+          printf 'SESSION_SECRET=ci-session-secret-0123456789abcdef\nADMIN_BOOTSTRAP_TOKEN=local-bootstrap-token\nEVENTS_MODE=full\nOIDC_ISSUER=http://127.0.0.1:8798\nOIDC_CLIENT_ID=launchlightly-test\nOIDC_CLIENT_SECRET=test-client-secret\nOIDC_ALLOWED_DOMAINS=launchlightly.test\n' > .dev.vars
           npx wrangler d1 migrations apply DB --local
           npx wrangler dev --port 8787 --ip 127.0.0.1 > wrangler.log 2>&1 &
           for i in $(seq 1 60); do curl -sf http://127.0.0.1:8787/status && exit 0; sleep 2; done
@@ -104,7 +104,7 @@ jobs:
         run: cat wrangler.log
 
   android:
-    # LaunchDarkly's Android SDK on the JVM with Robolectric, against a local Flagwire.
+    # LaunchDarkly's Android SDK on the JVM with Robolectric, against a local LaunchLightly.
     runs-on: ubuntu-latest
     env:
       WRANGLER_SEND_METRICS: "false"
@@ -118,9 +118,9 @@ jobs:
         with: { gradle-version: '8.10.2' }
       - run: npm ci
       - run: npm run build
-      - name: Start Flagwire locally
+      - name: Start LaunchLightly locally
         run: |
-          printf 'SESSION_SECRET=ci-session-secret-0123456789abcdef\nADMIN_BOOTSTRAP_TOKEN=local-bootstrap-token\nEVENTS_MODE=full\nOIDC_ISSUER=http://127.0.0.1:8798\nOIDC_CLIENT_ID=flagwire-test\nOIDC_CLIENT_SECRET=test-client-secret\nOIDC_ALLOWED_DOMAINS=flagwire.test\n' > .dev.vars
+          printf 'SESSION_SECRET=ci-session-secret-0123456789abcdef\nADMIN_BOOTSTRAP_TOKEN=local-bootstrap-token\nEVENTS_MODE=full\nOIDC_ISSUER=http://127.0.0.1:8798\nOIDC_CLIENT_ID=launchlightly-test\nOIDC_CLIENT_SECRET=test-client-secret\nOIDC_ALLOWED_DOMAINS=launchlightly.test\n' > .dev.vars
           npx wrangler d1 migrations apply DB --local
           npx wrangler dev --port 8787 --ip 127.0.0.1 > wrangler.log 2>&1 &
           for i in $(seq 1 60); do curl -sf http://127.0.0.1:8787/status && exit 0; sleep 2; done
@@ -129,7 +129,7 @@ jobs:
       - name: Android SDK (Robolectric)
         working-directory: tests/contract/android
         env:
-          FLAGWIRE_ANDROID_STATE: ${{ github.workspace }}/tests/contract/android/state.json
+          LAUNCHLIGHTLY_ANDROID_STATE: ${{ github.workspace }}/tests/contract/android/state.json
         run: gradle testDebugUnitTest --no-daemon
       - if: failure()
         run: cat wrangler.log

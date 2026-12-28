@@ -1,4 +1,4 @@
-// HTTPS in front of the local Flagwire, because parts of the Terraform provider always
+// HTTPS in front of the local LaunchLightly, because parts of the Terraform provider always
 // call https://. Usage: node tls-proxy.mjs <cert.pem> <key.pem> [port]
 import { readFileSync } from 'node:fs';
 import { createServer } from 'node:https';

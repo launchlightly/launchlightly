@@ -1,4 +1,4 @@
-# Contract test: LaunchDarkly's Ruby server SDK pointed at Flagwire (streaming, then polling).
+# Contract test: LaunchDarkly's Ruby server SDK pointed at LaunchLightly (streaming, then polling).
 # Run `npm run test:setup` first.
 require 'json'
 require 'net/http'

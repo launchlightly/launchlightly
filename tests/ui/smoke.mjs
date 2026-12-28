@@ -21,7 +21,7 @@ page.on('pageerror', (e) => errors.push(String(e)));
 
 try {
   await page.goto(S.base);
-  await page.getByLabel('Email').fill('contract@flagwire.test');
+  await page.getByLabel('Email').fill('contract@launchlightly.test');
   await page.getByLabel('Password').fill('contract-test-password');
   await page.getByRole('button', { name: 'Sign in' }).click();
   await page.getByRole('heading', { name: 'Flags' }).waitFor();

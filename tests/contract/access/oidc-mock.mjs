@@ -3,7 +3,7 @@
 import { createServer } from 'node:http';
 import { createHash, createSign, generateKeyPairSync, randomBytes } from 'node:crypto';
 
-export function startOidc({ port = 8798, clientId = 'flagwire-test', clientSecret = 'test-client-secret' } = {}) {
+export function startOidc({ port = 8798, clientId = 'launchlightly-test', clientSecret = 'test-client-secret' } = {}) {
   const issuer = `http://127.0.0.1:${port}`;
   const { publicKey, privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
   const other = generateKeyPairSync('rsa', { modulusLength: 2048 });

@@ -2,9 +2,9 @@
 
 Self-hosted feature flags on Cloudflare Workers that work with LaunchDarkly's open-source SDKs. Keep the official SDKs in your apps, point their service URLs at your Worker, and manage flags in LaunchLightly's own dashboard.
 
-> LaunchLightly was previously called Flagwire; the repository, Worker, database and `X-Flagwire-*` headers keep that name so existing deployments keep working. This project is not affiliated with or endorsed by LaunchDarkly. The name LaunchDarkly is used only to say which SDKs it works with.
+> LaunchLightly was previously called Flagwire; the Worker and its databases keep that name so existing deployments keep working. This project is not affiliated with or endorsed by LaunchDarkly. The name LaunchDarkly is used only to say which SDKs it works with.
 
-[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/HarshalKudale/flagwire)
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/HarshalKudale/launchlightly)
 
 ## What works today
 
@@ -169,7 +169,7 @@ npm run test:integrations  # webhooks, notifications, triggers, data export (loc
 npm run test:access  # custom roles, teams, approvals, single sign-on (needs the OIDC_* lines from CI in .dev.vars)
 PROVIDER_DIR=$(go env GOPATH)/bin npm run test:terraform   # after go install of the provider (see CI)
 LD_FIND_CODE_REFS=$(go env GOPATH)/bin/ld-find-code-refs npm run test:coderefs
-node tests/contract/android/prepare.mjs && (cd tests/contract/android && FLAGWIRE_ANDROID_STATE=$PWD/state.json gradle testDebugUnitTest)  # Android SDK
+node tests/contract/android/prepare.mjs && (cd tests/contract/android && LAUNCHLIGHTLY_ANDROID_STATE=$PWD/state.json gradle testDebugUnitTest)  # Android SDK
 npm run test:ruby    # needs: gem install launchdarkly-server-sdk
 npm run test:php     # needs: composer install -d tests/contract/php
 ```
@@ -194,7 +194,7 @@ Create a token under **Team and API**, then send it as the `Authorization` heade
 
 ```hcl
 provider "launchdarkly" {
-  access_token = var.flagwire_token
+  access_token = var.launchlightly_token
   api_host     = "https://flags.example.com"
 }
 ```

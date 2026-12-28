@@ -1,8 +1,8 @@
 {
-  "name": "flagwire-mobile-contract",
+  "name": "launchlightly-mobile-contract",
   "private": true,
   "type": "module",
-  "description": "Runs LaunchDarkly's real React Native SDK under Node against Flagwire's mobile endpoints",
+  "description": "Runs LaunchDarkly's real React Native SDK under Node against LaunchLightly's mobile endpoints",
   "dependencies": {
     "@launchdarkly/react-native-client-sdk": "10.23.10"
   }

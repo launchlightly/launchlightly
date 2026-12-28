@@ -52,7 +52,7 @@ export function registerStatusRoutes(app: Hono<AppEnv>) {
     if (!s) return apiError(c as C, 404, 'Flag not found');
     return c.json({ ...s, _links: { parent: link(`/api/v2/flags/${p.key}/${c.req.param('f')}`), self: link(`/api/v2/flag-statuses/${p.key}/${e.key}/${c.req.param('f')}`) } });
   });
-  // Across environments, plus Flagwire's own hint: a temporary flag that is launched or
+  // Across environments, plus LaunchLightly's own hint: a temporary flag that is launched or
   // inactive everywhere is ready to remove from code and archive.
   app.get('/api/v2/flag-status/:p/:f', async (c) => {
     const p = await projectByKey(c.env, c.req.param('p') ?? '');

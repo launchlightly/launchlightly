@@ -29,7 +29,7 @@ export { Notifier } from './integrations/notifier';
 
 const app = new Hono<AppEnv>();
 
-app.get('/status', (c) => c.json({ status: 'healthy', service: 'flagwire' }));
+app.get('/status', (c) => c.json({ status: 'healthy', service: 'launchlightly' }));
 
 // SDK-facing endpoints (same paths as LaunchDarkly's Relay Proxy).
 registerFdv2Routes(app as unknown as Hono<{ Bindings: Env }>);
@@ -71,7 +71,7 @@ registerPipelineRoutes(app);
 // Who is calling (LaunchDarkly's caller identity), and the API root.
 app.get('/api/v2/caller-identity', (c) => {
   const u = c.get('user');
-  return c.json({ accountId: 'flagwire', authKind: u.via === 'token' ? 'token' : 'session', tokenKind: u.via === 'token' ? 'personal' : undefined,
+  return c.json({ accountId: 'launchlightly', authKind: u.via === 'token' ? 'token' : 'session', tokenKind: u.via === 'token' ? 'personal' : undefined,
     memberId: u.id, tokenName: u.via === 'token' ? u.name : undefined, serviceToken: false });
 });
 app.get('/api/v2', (c) => c.json({ _links: { self: { href: '/api/v2', type: 'application/json' } } }));

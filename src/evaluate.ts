@@ -7,8 +7,8 @@ import type { Payload } from './hub';
 // evaluator per isolate reads whichever payload it is handed.
 
 const platformInfo = {
-  platformData: () => ({ name: 'Flagwire' }),
-  sdkData: () => ({ name: 'flagwire', version: '0.2.0' }),
+  platformData: () => ({ name: 'LaunchLightly' }),
+  sdkData: () => ({ name: 'launchlightly', version: '0.2.0' }),
 };
 const quietLogger = { error() {}, warn() {}, info() {}, debug() {} };
 
@@ -18,8 +18,8 @@ let queue: Promise<unknown> = Promise.resolve();
 
 function client(): Promise<any> {
   if (!clientPromise) {
-    const store = new EdgeFeatureStore({ get: async () => current }, 'flagwire', 'Flagwire payload', quietLogger);
-    const c = init('flagwire', platformInfo as any, { featureStore: store, sendEvents: false, logger: quietLogger });
+    const store = new EdgeFeatureStore({ get: async () => current }, 'launchlightly', 'LaunchLightly payload', quietLogger);
+    const c = init('launchlightly', platformInfo as any, { featureStore: store, sendEvents: false, logger: quietLogger });
     clientPromise = c.waitForInitialization({ timeout: 5 }).then(() => c);
   }
   return clientPromise;

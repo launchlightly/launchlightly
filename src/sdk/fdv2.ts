@@ -16,7 +16,7 @@ import { cors } from './client';
 type C = Context<{ Bindings: Env }>;
 type Ev = { event: string; data: unknown };
 
-const PAYLOAD_ID = 'flagwire';
+const PAYLOAD_ID = 'launchlightly';
 const stateOf = (version: number) => `fw:${version}`;
 
 export function payloadVersion(p: Payload): number {

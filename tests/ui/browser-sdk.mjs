@@ -1,5 +1,5 @@
 // Runs LaunchDarkly's official browser SDK (@launchdarkly/js-client-sdk) in Chromium against a
-// running Flagwire, from a different origin, so CORS, polling and the /eval stream are all real.
+// running LaunchLightly, from a different origin, so CORS, polling and the /eval stream are all real.
 // Run `npm run test:setup` first. Runs in CI (needs a Playwright Chromium).
 import { readFileSync } from 'node:fs';
 import { build } from 'esbuild';

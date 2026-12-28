@@ -63,7 +63,7 @@ check('segment created by POST', r.status === 201 && has(r.data, ['name', 'tags'
 r = await as(`/segments/${P}/production/s1`, { method: 'PATCH', body: [{ op: 'add', path: '/included/-', value: 'u1' }, { op: 'add', path: '/rules/-', value: { clauses: [{ attribute: 'country', op: 'in', values: ['NL'], negate: false }] } }] });
 check('segment JSON Patch', r.data.included[0] === 'u1' && r.data.rules[0]._id, JSON.stringify(r.data).slice(0, 200));
 
-r = await as('/members', { body: [{ email: `m-${P}@flagwire.test`, firstName: 'M', role: 'reader' }] });
+r = await as('/members', { body: [{ email: `m-${P}@launchlightly.test`, firstName: 'M', role: 'reader' }] });
 check('members added as a list', r.status === 201 && r.data.items[0]._pendingInvite === false && r.data._links);
 r = await as(`/members/${r.data.items[0]._id}`, { method: 'PATCH', body: [{ op: 'replace', path: '/role', value: 'writer' }] });
 check('member JSON Patch', r.data.role === 'writer');

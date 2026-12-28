@@ -1,4 +1,4 @@
-# LaunchDarkly's Terraform provider managing a Flagwire project. run.sh applies this,
+# LaunchDarkly's Terraform provider managing a LaunchLightly project. run.sh applies this,
 # checks that a second plan has no changes, then destroys everything.
 terraform {
   required_providers {

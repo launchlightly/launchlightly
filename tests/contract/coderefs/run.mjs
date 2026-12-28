@@ -1,5 +1,5 @@
 // Contract test for code references with LaunchDarkly's real ld-find-code-refs tool: it
-// scans a small git repository, reports to Flagwire, and the API shows the references.
+// scans a small git repository, reports to LaunchLightly, and the API shows the references.
 // Needs the ld-find-code-refs binary (LD_FIND_CODE_REFS, or on PATH) and git.
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, writeFileSync, rmSync, mkdirSync } from 'node:fs';
@@ -17,7 +17,7 @@ const token = (await api('/tokens', { name: `coderefs ${P}`, role: 'writer' })).
 const dir = mkdtempSync(join(tmpdir(), 'coderefs-'));
 const git = (...a) => execFileSync('git', a, { cwd: dir, stdio: 'pipe' }).toString().trim();
 git('init', '-q', '-b', 'main');
-git('config', 'user.email', 'test@flagwire.test');
+git('config', 'user.email', 'test@launchlightly.test');
 git('config', 'user.name', 'Test');
 mkdirSync(join(dir, 'src'));
 writeFileSync(join(dir, 'src/checkout.ts'), `export function render(client) {\n  if (client.variation('new-checkout', ctx, false)) {\n    return 'new';\n  }\n  return client.variation("dark-mode", ctx, false) ? 'dark' : 'old';\n}\n`);

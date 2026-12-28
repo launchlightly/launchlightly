@@ -1,5 +1,5 @@
 <?php
-// Contract test: LaunchDarkly's PHP server SDK pointed at Flagwire. PHP has no stream: it fetches
+// Contract test: LaunchDarkly's PHP server SDK pointed at LaunchLightly. PHP has no stream: it fetches
 // flags per request from /sdk/flags/{key}, and sends events to /bulk.
 // Run `npm run test:setup` first, then `composer install` in this folder.
 require __DIR__ . '/vendor/autoload.php';
