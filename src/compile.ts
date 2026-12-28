@@ -27,6 +27,9 @@ export interface FlagEnvConfig {
   offVariation: number | null;
   trackEvents?: boolean;
   trackEventsFallthrough?: boolean;
+  /** Set by the importer: LaunchDarkly salts each environment separately, and percentage
+   *  rollouts only keep the same users if that salt is kept. Unset flags use the flag's salt. */
+  salt?: string;
 }
 
 export interface FlagDef {
@@ -87,11 +90,10 @@ function checkVariation(i: unknown, n: number, where: string) {
   if (!isInt(i) || i < 0 || i >= n) throw new ValidationError(`${where}: variation must be 0 to ${n - 1}`);
 }
 
-function checkClauses(clauses: Clause[], where: string, allowSegments = true) {
+function checkClauses(clauses: Clause[], where: string) {
   if (!Array.isArray(clauses) || clauses.length === 0) throw new ValidationError(`${where}: needs at least one condition`);
   for (const c of clauses) {
     if (!(OPERATORS as readonly string[]).includes(c.op)) throw new ValidationError(`${where}: unknown operator ${c.op}`);
-    if (c.op === 'segmentMatch' && !allowSegments) throw new ValidationError(`${where}: segments cannot reference segments`);
     if (c.op !== 'segmentMatch' && (typeof c.attribute !== 'string' || !c.attribute)) throw new ValidationError(`${where}: attribute is required`);
     if (!Array.isArray(c.values) || c.values.length === 0) throw new ValidationError(`${where}: needs at least one value`);
     if (c.op === 'matches') {
@@ -144,7 +146,7 @@ export function validateSegmentConfig(cfg: SegmentConfig): void {
     if (!Array.isArray(cfg[k]) || cfg[k].some((v) => typeof v !== 'string')) throw new ValidationError(`${k} must be a list of keys`);
   }
   (cfg.rules ?? []).forEach((r, i) => {
-    checkClauses(r.clauses, `Segment rule ${i + 1}`, false);
+    checkClauses(r.clauses, `Segment rule ${i + 1}`);
     if (r.weight !== undefined && r.weight !== null && (!isInt(r.weight) || r.weight < 0 || r.weight > 100000)) {
       throw new ValidationError(`Segment rule ${i + 1}: percentage must be 0 to 100`);
     }
@@ -152,6 +154,10 @@ export function validateSegmentConfig(cfg: SegmentConfig): void {
 }
 
 const serveJson = (s: Serve) => (s.rollout ? { rollout: { ...s.rollout } } : { variation: s.variation });
+
+/** Keys of the segments that these rules test for. */
+export const segmentRefs = (rules: { clauses: Clause[] }[] | undefined): string[] =>
+  (rules ?? []).flatMap((r) => r.clauses.filter((c) => c.op === 'segmentMatch').flatMap((c) => c.values.map(String)));
 
 export function compileFlag(def: FlagDef, cfg: FlagEnvConfig, version: number): Record<string, unknown> {
   const userTargets = (cfg.targets ?? []).filter((t) => t.contextKind === 'user');
@@ -177,7 +183,7 @@ export function compileFlag(def: FlagDef, cfg: FlagEnvConfig, version: number): 
     fallthrough: serveJson(cfg.fallthrough),
     offVariation: cfg.offVariation,
     variations: def.variations.map((v) => v.value),
-    salt: def.salt,
+    salt: cfg.salt ?? def.salt,
     trackEvents: !!cfg.trackEvents,
     trackEventsFallthrough: !!cfg.trackEventsFallthrough,
     debugEventsUntilDate: null,

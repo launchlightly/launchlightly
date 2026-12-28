@@ -1,7 +1,7 @@
 import { DurableObject } from 'cloudflare:workers';
 import type { Actor, Env } from './env';
 import {
-  BigMembers, checkPrerequisiteCycle, compileFlag, compileSegment, FlagDef, FlagEnvConfig, SegmentConfig,
+  BigMembers, checkPrerequisiteCycle, compileFlag, compileSegment, segmentRefs, FlagDef, FlagEnvConfig, SegmentConfig,
   validateEnvConfig, validateSegmentConfig, ValidationError,
 } from './compile';
 import { now } from './crypto';
@@ -170,7 +170,7 @@ export class EnvHub extends DurableObject<Env> {
       const f = this.flags.get(flagKey);
       if (!f) return fail(404, 'Flag not found');
       let cfg: FlagEnvConfig;
-      try { cfg = applyEnvInstructions(f.cfg, instructions); } catch (e) {
+      try { cfg = applyEnvInstructions(f.cfg, instructions, f.id); } catch (e) {
         if (e instanceof ValidationError) return fail(400, e.message);
         throw e;
       }
@@ -187,6 +187,8 @@ export class EnvHub extends DurableObject<Env> {
       if (expectedVersion !== null && expectedVersion !== f.version) {
         return fail(409, 'Someone else changed this flag. Reload to see the latest version.');
       }
+      // The salt belongs to the environment, not to the edit: callers can't change or drop it.
+      cfg = { ...cfg, salt: f.cfg.salt };
       try {
         validateEnvConfig(cfg, f.def.variations.length);
         for (const p of cfg.prerequisites) {
@@ -260,7 +262,7 @@ export class EnvHub extends DurableObject<Env> {
   }
 
   async upsertSegment(envId: string, key: string,
-    input: { name: string; description: string; config: SegmentConfig; unbounded?: boolean; unboundedContextKind?: string },
+    input: { name: string; description: string; config: SegmentConfig; unbounded?: boolean; unboundedContextKind?: string; salt?: string },
     expectedVersion: number | null, actor: Actor, comment: string): Promise<HubResult<{ version: number }>> {
     return this.serial(async () => {
       if (!(await this.load(envId))) return fail(404, 'Environment not found');
@@ -268,13 +270,24 @@ export class EnvHub extends DurableObject<Env> {
         if (e instanceof ValidationError) return fail(400, e.message);
         throw e;
       }
+      const pending = segmentRefs(input.config.rules);
+      const seen = new Set<string>();
+      while (pending.length) {
+        const ref = pending.pop()!;
+        if (ref === key) return fail(400, 'Segments cannot reference each other in a loop');
+        if (seen.has(ref)) continue;
+        seen.add(ref);
+        const target = this.segments.get(ref);
+        if (!target) return fail(400, `Segment ${ref} does not exist`);
+        pending.push(...segmentRefs(target.cfg.rules));
+      }
       const existing = this.segments.get(key);
       if (existing && expectedVersion !== null && expectedVersion !== existing.version) {
         return fail(409, 'Someone else changed this segment. Reload to see the latest version.');
       }
       const version = this.version + 1;
       const id = existing?.id ?? crypto.randomUUID();
-      const salt = existing?.salt ?? crypto.randomUUID().replace(/-/g, '');
+      const salt = existing?.salt ?? input.salt ?? crypto.randomUUID().replace(/-/g, '');
       // Whether a segment is big is fixed when it is created.
       const big: BigMembers | undefined = existing ? existing.big
         : input.unbounded ? { contextKind: input.unboundedContextKind || 'user', included: new Set(), excluded: new Set() } : undefined;
@@ -376,6 +389,9 @@ export class EnvHub extends DurableObject<Env> {
         if (f.cfg.rules.some((r) => r.clauses.some((c) => c.op === 'segmentMatch' && c.values.includes(key)))) {
           return fail(400, `Flag ${fk} still uses this segment`);
         }
+      }
+      for (const [sk, s] of this.segments) {
+        if (sk !== key && segmentRefs(s.cfg.rules).includes(key)) return fail(400, `Segment ${sk} still uses this segment`);
       }
       const version = this.version + 1;
       await this.env.DB.batch([

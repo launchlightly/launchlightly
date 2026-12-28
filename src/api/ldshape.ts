@@ -34,7 +34,7 @@ export function ldEnvConfig(cfg: FlagEnvConfig, meta: { version: number; updated
   return {
     on: !!cfg.on,
     archived: meta.archived,
-    salt: meta.salt,
+    salt: cfg.salt ?? meta.salt,
     sel: '',
     lastModified: meta.updatedAt,
     version: meta.version,
