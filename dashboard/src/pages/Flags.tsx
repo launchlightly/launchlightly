@@ -141,7 +141,7 @@ export function FlagsPage({ project, envKey, user }: PageProps) {
       <SimpleGrid cols={{ base: 2, md: 4 }} className="rise">
         <Stat label="Flags" value={active.length} note="in this project" icon="flags" color="brand" />
         <Stat label={`On in ${env?.name}`} value={onCount} note={`${active.length - onCount} off`} icon="approvals" color="teal" />
-        <Stat label="Changed this week" value={recent} note={`in ${env?.name}`} icon="audit" color="violet" />
+        <Stat label="Changed this week" value={recent} note={`in ${env?.name}`} icon="audit" color="pink" />
         <Stat label="Temporary" value={active.filter((f) => f.temporary).length} note="remove from code later" icon="releases" color="orange" />
       </SimpleGrid>
       <Panel flush>

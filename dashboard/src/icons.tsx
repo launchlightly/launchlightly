@@ -21,10 +21,11 @@ export function Icon({ name }: { name: string }) {
 export function Brand() {
   return (
     <div className="brand">
-      <svg width="28" height="28" viewBox="0 0 32 32" aria-hidden="true">
-        <rect width="32" height="32" rx="8" fill="#2457d6" />
-        <path d="M8 22C10 13 16 8 25 7c-1 9-6 15-15 16z" fill="#fff" />
-        <path d="M7 26L19 13" stroke="#2457d6" strokeWidth="1.8" strokeLinecap="round" />
+      <svg width="30" height="30" viewBox="0 0 32 32" aria-hidden="true">
+        <defs><linearGradient id="ll-mark" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#8b5cf6" /><stop offset="1" stopColor="#5b2fe0" /></linearGradient></defs>
+        <rect width="32" height="32" rx="9" fill="url(#ll-mark)" />
+        <path d="M26 6L5 14.5l9 3.5z" fill="#fff" />
+        <path d="M26 6L14 18l4.5 8z" fill="#fff" opacity=".7" />
       </svg>
       LaunchLightly
     </div>

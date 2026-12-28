@@ -2,7 +2,7 @@ import { ReactNode, useCallback, useEffect, useState } from 'react';
 import { ActionIcon, Badge, Box, Card, Code, CopyButton, Group, Modal as MModal, Select, SelectProps, Skeleton, Stack, Switch as MSwitch, Table, TagsInput, Text, Title, Tooltip } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 
-const VAR_COLORS = ['#3b6fe8', '#e8710a', '#8b5cf6', '#0d9488', '#db2777', '#65a30d', '#ca8a04', '#0891b2'];
+const VAR_COLORS = ['#7c5cfc', '#e8710a', '#0ea5e9', '#0d9488', '#db2777', '#65a30d', '#ca8a04', '#0891b2'];
 export const varColor = (i: number) => VAR_COLORS[i % VAR_COLORS.length];
 
 export function VarBadge({ i }: { i: number }) {

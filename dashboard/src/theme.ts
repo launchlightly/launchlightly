@@ -4,8 +4,8 @@ export const theme = createTheme({
   primaryColor: 'brand',
   primaryShade: { light: 6, dark: 5 },
   colors: {
-    brand: ['#ecf2ff', '#d9e3fc', '#b0c4f7', '#84a3f3', '#5f86ef', '#4874ed', '#3b6bed', '#2d5ad3', '#2450be', '#1544a8'],
-    dark: ['#d3d8e6', '#b4bacb', '#8b93a8', '#636b82', '#333b52', '#272e42', '#181d2b', '#121622', '#0e1118', '#090b11'],
+    brand: ['#f2eeff', '#e2daff', '#c4b4fd', '#a489fb', '#8a66f9', '#784ef8', '#6a3df8', '#5a30dc', '#4f29c4', '#4221aa'],
+    dark: ['#dbd8ea', '#bcb8d0', '#938eab', '#6a6585', '#3a3556', '#2c2845', '#1c1930', '#141226', '#100e1f', '#0b0a17'],
   },
   defaultRadius: 'md',
   cursorType: 'pointer',

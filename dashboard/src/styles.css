@@ -1,15 +1,19 @@
 /* Layout and motion that Mantine does not provide. Colours and components come from theme.ts. */
-body { background: #f5f6fa; }
+body { background: #f6f5fc; }
 h1 { letter-spacing: -0.02em; }
 .mono { font-family: var(--mantine-font-family-monospace); }
 .dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; flex: none; }
 .badge-var { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 7px; font-size: 11px; font-weight: 700; color: white; flex: none; }
 
 .shell-header { background: rgba(255, 255, 255, .75); backdrop-filter: blur(12px); border-top: 3px solid var(--env, transparent); transition: border-color .4s; }
-.shell-nav { background: #fff; }
+.shell-nav { background: linear-gradient(175deg, #221a46, #130f29); color: #cbc6e8; border-right: 0; }
 .nav-link { border-radius: var(--mantine-radius-md); font-weight: 500; transition: background-color .18s, color .18s, transform .18s; }
 .nav-link:hover { transform: translateX(3px); }
-.nav-link[data-active] { font-weight: 700; box-shadow: inset 3px 0 0 var(--mantine-color-brand-6); }
+.shell-nav .nav-link { color: #cbc6e8; }
+.shell-nav .nav-link:hover { background: rgba(255, 255, 255, .07); color: #fff; }
+.shell-nav [data-dimmed], .shell-nav .mantine-Text-root[style*='letter-spacing'], .shell-nav .mantine-NavLink-description { color: #928cb8; }
+.shell-nav .brand { color: #fff; }
+.shell-nav .nav-link[data-active] { font-weight: 700; color: #fff; background: linear-gradient(90deg, rgba(124, 92, 252, .55), rgba(124, 92, 252, .18)); box-shadow: inset 3px 0 0 #b9a5ff; }
 
 .panel { transition: box-shadow .2s, border-color .2s, background-color .3s; }
 .panel:focus-within { box-shadow: var(--mantine-shadow-md); }
@@ -25,7 +29,7 @@ tbody tr { transition: background-color .15s; }
 .clause { display: grid; grid-template-columns: 44px 100px minmax(110px, 1fr) 170px minmax(180px, 2fr) auto auto; gap: 8px; align-items: center; }
 .savebar { backdrop-filter: blur(14px); background: rgba(255, 255, 255, .85); }
 .auth { min-height: 100vh; display: grid; place-items: center; padding: 16px;
-  background: radial-gradient(60% 50% at 20% 10%, #dbe6ff, transparent), radial-gradient(50% 45% at 85% 90%, #d7f5ea, transparent); }
+  background: radial-gradient(60% 50% at 20% 10%, #e4dbff, transparent), radial-gradient(50% 45% at 85% 90%, #fde0f1, transparent); }
 
 /* Entrances. "backwards" leaves no transform behind once they finish. */
 @keyframes rise { from { opacity: 0; transform: translateY(10px); } }
@@ -46,9 +50,9 @@ tbody tr { transition: background-color .15s; }
 .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 17px; }
 
 /* Dark colours. Written out because the CSS build rewrites light-dark() in a way that ignores the theme toggle. */
-:root[data-mantine-color-scheme='dark'] body { background: #0e1118; }
-:root[data-mantine-color-scheme='dark'] .shell-header { background: rgba(20, 24, 35, .75); }
-:root[data-mantine-color-scheme='dark'] .shell-nav { background: #12151f; }
+:root[data-mantine-color-scheme='dark'] body { background: #100e1f; }
+:root[data-mantine-color-scheme='dark'] .shell-header { background: rgba(23, 20, 42, .75); }
+:root[data-mantine-color-scheme='dark'] .shell-nav { background: linear-gradient(175deg, #1a1536, #0d0b1c); }
 :root[data-mantine-color-scheme='dark'] .panel.live { background: #10251c; border-color: #1f4d38; }
-:root[data-mantine-color-scheme='dark'] .savebar { background: rgba(30, 35, 50, .85); }
-:root[data-mantine-color-scheme='dark'] .auth { background: radial-gradient(60% 50% at 20% 10%, #1b2b55, transparent), radial-gradient(50% 45% at 85% 90%, #0f3a30, transparent); }
+:root[data-mantine-color-scheme='dark'] .savebar { background: rgba(35, 30, 60, .85); }
+:root[data-mantine-color-scheme='dark'] .auth { background: radial-gradient(60% 50% at 20% 10%, #2c1d63, transparent), radial-gradient(50% 45% at 85% 90%, #45163a, transparent); }
