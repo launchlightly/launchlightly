@@ -8,7 +8,7 @@ const COOKIE = 'fw_session';
 const SESSION_DAYS = 30;
 
 async function sessionHash(secret: string, value: string) {
-  return hmac(secret || 'flagwire-dev-secret', value);
+  return hmac(secret || 'launchlightly-dev-secret', value);
 }
 
 export async function startSession(c: any, userId: string) {

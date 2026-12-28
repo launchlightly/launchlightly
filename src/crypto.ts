@@ -53,7 +53,7 @@ export function timingSafeEqual(a: string, b: string): boolean {
 }
 
 async function sealKey(secret: string): Promise<CryptoKey> {
-  const raw = await crypto.subtle.digest('SHA-256', enc.encode(`${secret}:flagwire-sdk-keys`));
+  const raw = await crypto.subtle.digest('SHA-256', enc.encode(`${secret}:launchlightly-sdk-keys`));
   return crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['encrypt', 'decrypt']);
 }
 

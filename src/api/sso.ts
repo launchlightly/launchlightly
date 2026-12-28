@@ -33,13 +33,13 @@ async function discover(issuer: string) {
 
 async function signed(secret: string, value: object) {
   const json = b64url(new TextEncoder().encode(JSON.stringify(value)));
-  return `${json}.${await hmac(secret || 'flagwire-dev-secret', json)}`;
+  return `${json}.${await hmac(secret || 'launchlightly-dev-secret', json)}`;
 }
 
 async function unsigned(secret: string, raw: string | undefined): Promise<any | null> {
   if (!raw) return null;
   const [json, sig] = raw.split('.');
-  if (!json || !sig || !timingSafeEqual(await hmac(secret || 'flagwire-dev-secret', json), sig)) return null;
+  if (!json || !sig || !timingSafeEqual(await hmac(secret || 'launchlightly-dev-secret', json), sig)) return null;
   const v = JSON.parse(new TextDecoder().decode(fromB64url(json)));
   return v.exp > Date.now() ? v : null;
 }
