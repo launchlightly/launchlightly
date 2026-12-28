@@ -1,5 +1,11 @@
 # LaunchLightly
 
+[![CI](https://github.com/launchlightly/launchlightly/actions/workflows/contract.yml/badge.svg)](https://github.com/launchlightly/launchlightly/actions/workflows/contract.yml)
+[![License](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+[![Stars](https://img.shields.io/github/stars/launchlightly/launchlightly?style=flat)](https://github.com/launchlightly/launchlightly/stargazers)
+[![Ko-fi](https://img.shields.io/badge/Ko--fi-buy_me_a_coffee-FF5E5B?logo=ko-fi&logoColor=white)](https://ko-fi.com/codewrath)
+[![GitHub Sponsors](https://img.shields.io/badge/GitHub_Sponsors-sponsor-EA4AAA?logo=githubsponsors&logoColor=white)](https://github.com/sponsors/HarshalKudale)
+
 **Open source feature flags that run in your own Cloudflare account and work with LaunchDarkly's open-source SDKs.**
 
 Keep the official SDKs in your apps, change their keys and service URLs, and manage flags
@@ -80,13 +86,6 @@ npm run dev      # http://127.0.0.1:8787
 ```
 
 See [CONTRIBUTING.md](CONTRIBUTING.md).
-
-## Support
-
-If LaunchLightly helps you, you can buy me a coffee on Ko-fi or sponsor the work on GitHub.
-
-[![Ko-fi](https://img.shields.io/badge/Ko--fi-buy_me_a_coffee-FF5E5B?logo=ko-fi&logoColor=white)](https://ko-fi.com/codewrath)
-[![GitHub Sponsors](https://img.shields.io/badge/GitHub_Sponsors-sponsor-EA4AAA?logo=githubsponsors&logoColor=white)](https://github.com/sponsors/HarshalKudale)
 
 ## License
 
